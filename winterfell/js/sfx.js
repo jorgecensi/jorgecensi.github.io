@@ -185,6 +185,17 @@ const SOUNDS = {
       chain(os('sine', rnd(24, 34), t, 0.36), gain(0.45), fl.gain);
       chain(nz(t, 0.36), f, fl, env(t, 0.1, 0.55, 0.22), o);
       chain(nz(t, 0.36, 1.2, crackleBuf), filt('highpass', 1400), env(t, 0.06, 0.4, 0.22), o);
+    } else if (w === 'bow') {
+      // The string let go: a low twang that dies fast, a slap of the string, and the arrow's hiss away.
+      const tw = os('triangle', rnd(98, 112) * r, t, 0.3);
+      tw.frequency.exponentialRampToValueAtTime(82 * r, t + 0.25);
+      chain(tw, filt('lowpass', 900), env(t, 0.002, 0.55, 0.22), o);
+      chain(os('sine', rnd(300, 330) * r, t, 0.12), env(t, 0.002, 0.18, 0.09), o);
+      chain(nz(t, 0.04), filt('bandpass', 1400 * r, 1.5), env(t, 0.001, 0.5, 0.03), o);
+      const f = filt('bandpass', 3800 * r, 3);
+      f.frequency.setValueAtTime(3800 * r, t + 0.02);
+      f.frequency.exponentialRampToValueAtTime(1800 * r, t + 0.28);
+      chain(nz(t + 0.02, 0.28), f, env(t + 0.02, 0.03, 0.22, 0.22), o);
     } else if (w === 'dagger') {
       // Quick thin flick.
       const f = filt('bandpass', 2600 * r, 2.2);
@@ -212,8 +223,8 @@ const SOUNDS = {
       chain(nz(t, 0.3, 1.4, crackleBuf), filt('highpass', 1500), env(t, 0.003, 0.9, 0.26), o);
       return;
     }
-    if (w === 'dagger') {
-      // Glassy tick on the dragonglass, with a small thud under it.
+    if (w === 'dagger' || w === 'bow') {
+      // Glassy tick on the dragonglass (blade or arrowhead), with a small thud under it.
       const a = rnd(3800, 4600) * r;
       chain(os('sine', a, t, 0.1), env(t, 0.001, 0.3, 0.08), o);
       chain(os('sine', a * 1.5, t, 0.08), env(t, 0.001, 0.14, 0.06), o);
