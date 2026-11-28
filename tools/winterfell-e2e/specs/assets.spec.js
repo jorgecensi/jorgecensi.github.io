@@ -1,5 +1,5 @@
 // Assets baked in Blender (tools/winterfell-blender): on both quality paths the lightmaps, the sky panorama, the
-// modelled weirwood, the baked stone and the props load and are used, no lightmap is stale against game.js's geometry, and every
+// modelled weirwood, the baked stone, the props and the weapons load and are used, no lightmap is stale against game.js's geometry, and every
 // baked file is in the service worker's precache list.
 const fs = require('fs');
 const path = require('path');
@@ -35,6 +35,8 @@ run('assets', async ({ page }) => {
     assert(a.ice, `${q}: the ice blade has no normal map`);
     const missing = a.propsWanted.filter((p) => !a.props.includes(p));
     assert(missing.length === 0 && !a.standins, `${q}: props not drawn: ${missing.join(', ') || 'stand-ins still up'}`);
+    const bare = ['arakh', 'spear', 'sword', 'torch', 'dagger', 'bow'].filter((w) => !a.weapons.includes(w));
+    assert(bare.length === 0, `${q}: still the procedural ${bare.join(', ')}`);
     const bad = warnings.filter((w) => /stale|failed|could not load|no lightmaps/i.test(w));
     assert(bad.length === 0, `${q}: asset warnings:\n  ` + bad.join('\n  '));
   }

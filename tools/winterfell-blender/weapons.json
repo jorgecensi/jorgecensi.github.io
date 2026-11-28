@@ -1,0 +1,14 @@
+{
+  "about": "First-person weapons and hands, baked by make_weapons.py into one atlas (weapons.glb). Entries with an id come from Poly Haven (https://polyhaven.com, CC0, downloaded by fetch_polyhaven.js): scale and turn (degrees about the blade axis) fit them to the game, grip is the height in the source where the hand closes, and glassAbove sends the parts above that height to a separate mesh the game draws as dragonglass. The others are modelled by the script (model). tris/trisLo: desktop and phone triangle budgets. flames: [from, to, count] along the blade, in metres from the grip, for the game's fire. gripRadius: the radius the hand closes round.",
+  "weapons": {
+    "sword": { "id": "antique_estoc", "scale": 1.0, "grip": 0.06, "tris": 3200, "trisLo": 1300, "flames": [0.16, 1.18, 10] },
+    "arakh": { "id": "wooden_handle_saber", "scale": 1.2, "grip": -0.013, "turn": -90, "tris": 1800, "trisLo": 800, "flames": [0.2, 0.98, 10] },
+    "dagger": { "id": "ornate_medieval_dagger", "part": "dagger$", "scale": 1.35, "grip": 0.0, "glassAbove": 0.049, "tris": 1800, "trisLo": 800 },
+    "spear": { "model": "spear", "tris": 1600, "trisLo": 800 },
+    "torch": { "model": "torch", "tris": 1600, "trisLo": 700 },
+    "bow": { "model": "bow", "tris": 1600, "trisLo": 800 },
+    "fist": { "model": "hand", "gripRadius": 0.021, "tris": 3600, "trisLo": 1500 },
+    "fistSmall": { "model": "hand", "gripRadius": 0.015, "tris": 3600, "trisLo": 1500 },
+    "drawHand": { "model": "hand", "pose": "draw", "tris": 2400, "trisLo": 1000 }
+  }
+}

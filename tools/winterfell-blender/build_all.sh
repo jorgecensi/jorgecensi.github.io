@@ -37,6 +37,7 @@ echo "==> tiling materials"; run bake_materials.py "$WF/textures"
 echo "==> weirwood";         run make_weirwood.py "$WF/models"
 echo "==> props (Poly Haven)"; node fetch_polyhaven.js build/polyhaven
 run make_props.py build/polyhaven "$WF/models/props"
+echo "==> weapons and hands"; run make_weapons.py build/polyhaven "$WF/models/weapons"
 echo
 echo "Done. New or renamed files must be added to PRECACHE_URLS in winterfell/sw.js (the e2e assets spec checks),"
 echo "and SW_VERSION (winterfell/index.html) and CACHE_VERSION (winterfell/sw.js) bumped together."

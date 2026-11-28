@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Download the source models listed in props.json from Poly Haven (CC0) into build/polyhaven/<id>/, as glTF with
-// 1k textures, checking every file against the MD5 the API publishes. Files already there with the right MD5 are kept.
+// Download the source models listed in props.json and weapons.json from Poly Haven (CC0) into build/polyhaven/<id>/,
+// as glTF with 1k textures, checking every file against the MD5 the API publishes. Files already there with the right
+// MD5 are kept.
 //
-//   node fetch_polyhaven.js [build/polyhaven]
+//   node fetch_polyhaven.js [build/polyhaven] [list.json ...]     (default: props.json weapons.json)
 //
 // No dependencies: Node 18+ (global fetch).
 const fs = require('fs');
@@ -13,7 +14,10 @@ const OUT = path.resolve(process.argv[2] || path.join(__dirname, 'build', 'polyh
 const RES = '1k';
 const API = 'https://api.polyhaven.com';
 const HEADERS = { 'User-Agent': 'winterfell-asset-fetch' };
-const { props } = JSON.parse(fs.readFileSync(path.join(__dirname, 'props.json'), 'utf8'));
+const LISTS = process.argv.length > 3 ? process.argv.slice(3) : ['props.json', 'weapons.json'];
+// Every entry with an `id`, from each list's "props" or "weapons" table.
+const sources = LISTS.flatMap((f) => { const j = JSON.parse(fs.readFileSync(path.resolve(__dirname, f), 'utf8'));
+    return Object.values(j.props || j.weapons || {}).filter((p) => p.id); });
 
 const md5 = (buf) => crypto.createHash('md5').update(buf).digest('hex');
 async function get(url) {
@@ -41,7 +45,7 @@ async function file(dir, rel, { url, md5: sum }) {
 }
 
 (async () => {
-    const ids = [...new Set(Object.values(props).map((p) => p.id))];
+    const ids = [...new Set(sources.map((p) => p.id))];
     for (const id of ids) {
         const info = JSON.parse((await get(`${API}/info/${id}`)).toString());
         const files = JSON.parse((await get(`${API}/files/${id}`)).toString());

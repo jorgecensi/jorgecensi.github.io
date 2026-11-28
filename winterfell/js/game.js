@@ -1321,10 +1321,11 @@ const WEAPONS = {
 };
 function fpWeapon(key, pieces, flames, forearm = true) {
     const W = WEAPONS[key], g = new THREE.Group();
-    for (const [geos, mat] of pieces) g.add(new THREE.Mesh(merge(geos), mat));
+    // W.proc: the procedural meshes, which loadWeapons() swaps for the baked models
+    W.proc = pieces.map(([geos, mat]) => g.add(new THREE.Mesh(merge(geos), mat)).children.at(-1));
     const hand = [key === 'bow' ? ball(0.036, 0.012, -0.005, 0.012, 1.15, 1.7, 1.2) : ball(0.06, 0, -0.02, 0.01, 1, 1.25, 1.1)];
     if (forearm) hand.push(cap(0.045, 0.4, 0.04, -0.3, 0.2, -0.72));
-    g.add(new THREE.Mesh(merge(hand), fpSkin));
+    W.proc.push(g.add(new THREE.Mesh(merge(hand), fpSkin)).children.at(-1));
     // Small tongues along the blade, rooted at their hot base (the sprite centre) and licking upwards. Kept small and
     // translucent: held this close to the eye, a few large additive sprites burn out to a white blob.
     W.flames = flames.map(([x, y, z, size], i) => {
@@ -1426,6 +1427,65 @@ function poseBow(draw, handZ, nocked) {
     W.hand.position.set(BOW_NOCK[0], BOW_NOCK[1], handZ);
 }
 fpBow();
+/**
+ * The weapons and gloved hands baked in Blender (tools/winterfell-blender/make_weapons.py) from Poly Haven models
+ * (longsword, arakh, dagger) and models of its own (spear, torch, bow, hands): models/weapons/weapons.glb, phones
+ * weapons-lo.glb, one atlas. Each mesh is in its weapon's frame (metres, grip at the origin, blade up, player behind);
+ * the bow's is in the bow's units above. loadWeapons() swaps them in for each weapon's procedural meshes (W.proc), adds
+ * the hands, moves the fire onto the new blades, and keeps the procedural set if the file fails to load.
+ */
+const WEAPON_SCALE = { arakh: 0.8, spear: 0.8, sword: 0.72, torch: 0.8, dagger: 0.8 };  // the bow keeps its own
+// Which hand holds each weapon and how: position and rotation in the weapon's frame; `left` mirrors it.
+const HANDS = {
+    arakh: [{ m: 'fistSmall' }], sword: [{ m: 'fist' }], torch: [{ m: 'fist' }], dagger: [{ m: 'fistSmall' }],
+    spear: [{ m: 'fist', rot: [0, Math.PI, 0] }, { m: 'fist', p: [0, 0.375, 0], rot: [0, Math.PI, 0] }],
+    bow: [{ m: 'fist', rot: [0.55, 0, 0], left: true }]     // the bow arm drops away to the shoulder
+};
+const DRAW_HAND = 0.62;     // the drawing hand's scale: smaller than life, to keep it off the crosshair
+let weaponsLoaded = [];
+async function loadWeapons() {
+    const gltf = await new GLTFLoader().loadAsync(`models/weapons/weapons${LO}.glb`);
+    const src = {};
+    gltf.scene.traverse((o) => { if (o.isMesh) src[o.name] = o; });
+    // Steel needs the full PBR material for its reflections; leather, wood and cloth make do with Lambert, which is
+    // much cheaper for the hands and the bow arm that fill a good part of the screen.
+    const mat = src.fist.material;
+    mat.envMapIntensity = 0.9;
+    const matte = new THREE.MeshLambertMaterial({ map: mat.map, normalMap: HQ ? mat.normalMap : null });
+    const MATTE = new Set(['bow', 'torch', 'fist', 'fistSmall', 'drawHand']);
+    const mesh = (name, m = MATTE.has(name) ? matte : mat) => new THREE.Mesh(src[name].geometry, m);
+    for (const key of Object.keys(WEAPONS)) {
+        const W = WEAPONS[key], g = W.group;
+        if (!src[key]) continue;
+        for (const m of W.proc) { g.remove(m); m.geometry.dispose(); }
+        g.add(mesh(key));
+        if (src[key + 'Blade']) g.add(mesh(key + 'Blade', fpGlass));
+        for (const h of HANDS[key] || []) {
+            const o = g.add(mesh(h.m)).children.at(-1);
+            if (h.p) o.position.set(...h.p);
+            if (h.rot) o.rotation.set(...h.rot);
+            if (h.left) o.scale.x = -1;
+        }
+        // The fire: along the blade where the model says, else where it was, in the new scale.
+        const k = W.scale / (WEAPON_SCALE[key] || W.scale), pts = src[key].userData.flames, n = W.flames.length;
+        W.flames.forEach((f, i) => {
+            if (pts) {
+                const t = (n > 1 ? i / (n - 1) : 0) * (pts.length / 3 - 1), j = Math.min(Math.floor(t), pts.length / 3 - 2), u = t - j;
+                f.position.set(...[0, 1, 2].map((c) => lerp(pts[j * 3 + c], pts[j * 3 + 3 + c], u)));
+            } else f.position.multiplyScalar(k);
+            f.userData.y = f.position.y;
+            f.userData.base *= k;
+        });
+        if (WEAPON_SCALE[key]) g.scale.setScalar(W.scale = WEAPON_SCALE[key]);
+    }
+    const B = WEAPONS.bow;
+    if (src.drawHand) {
+        B.group.remove(B.hand);
+        B.hand = B.group.add(mesh('drawHand')).children.at(-1);
+        B.hand.scale.setScalar(DRAW_HAND);
+    }
+    weaponsLoaded = Object.keys(WEAPONS).filter((k) => src[k]);
+}
 function equip(key) {
     P.weapon = key;
     if (!WEAPONS[key].burns) P.flame = 0;
@@ -2585,7 +2645,7 @@ function render(dt, t) {
             wg.position.set(lerp(0.5, -0.28, e), lerp(-0.2, -0.5, e), -0.62);
             wg.rotation.set(lerp(-0.3, -1.25, e), 0.2, lerp(-0.7, 1.35, e));
         } else {
-            wg.position.set(0.4, -0.46 + idle, -0.66);
+            wg.position.set(0.38, -0.41 + idle, -0.64);
             wg.rotation.set(-0.32, 0.25, -0.22);
         }
         const alight = burning();
@@ -2927,7 +2987,7 @@ if (DEBUG) {
             return { lightmapped: Object.keys(BAKED).filter((k) => !!BAKED[k].material.lightMap), sky: sky.material.uniforms.usePano.value === 1,
                 weirwood: WEIRWOOD.every((m) => !m.parent), stone: [stone.map, darkStone.map].every((t) => t.image instanceof HTMLImageElement),
                 ice: !!(iceMat && iceMat.normalMap), props: propsLoaded, propsWanted: Object.keys(PROP_SPOTS),
-                standins: PROP_STANDINS.some((m) => m.parent) };
+                standins: PROP_STANDINS.some((m) => m.parent), weapons: weaponsLoaded };
         },
         get state() {
             return { mode: G.mode, act: G.act, phase: G.phase, t: G.t, hp: P.hp, kills: G.kills, x: P.x, z: P.z, mounted: P.mounted, weapon: P.weapon,
@@ -2978,5 +3038,6 @@ makeUnsullied();
 refreshMenu();
 const baked = Promise.all([skyReady, texturesReady, loadBaked().catch((e) => console.warn('lightmaps failed to load', e)),
     loadWeirwood().catch((e) => console.warn('weirwood model failed to load; keeping the procedural one', e)),
-    loadProps().catch((e) => console.warn('props failed to load; keeping the stand-ins', e))]);
+    loadProps().catch((e) => console.warn('props failed to load; keeping the stand-ins', e)),
+    loadWeapons().catch((e) => console.warn('weapons failed to load; keeping the procedural ones', e))]);
 requestAnimationFrame(frame);

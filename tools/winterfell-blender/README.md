@@ -1,7 +1,7 @@
 # Winterfell assets from Blender
 
 Headless Blender scripts (`blender -b -P`) that bake light, render the sky, bake tiling materials, model the
-weirwood and bake downloaded props for the Battle of Winterfell (`winterfell/`). Their output is committed under `winterfell/` and loaded by
+weirwood, and bake downloaded props, weapons and hands for the Battle of Winterfell (`winterfell/`). Their output is committed under `winterfell/` and loaded by
 `winterfell/js/game.js`. The game still builds its world from its own layout constants: collision, the minimap and
 `HALL` live in game.js only, and every baked asset is an optional layer over the procedural game. If a file is missing,
 the game falls back to what it drew before.
@@ -22,6 +22,7 @@ fails on a script error):
 | weirwood | `blender -b --factory-startup -P make_weirwood.py -- ../../winterfell/models` | `models/weirwood{,-lo}.glb` |
 | fetch props | `node fetch_polyhaven.js` (Node 18+) | `build/polyhaven/<id>/` (git-ignored) |
 | props | `blender -b --factory-startup -P make_props.py -- build/polyhaven ../../winterfell/models/props` | `models/props/props{,-lo}.glb` |
+| weapons | `blender -b --factory-startup -P make_weapons.py -- build/polyhaven ../../winterfell/models/weapons` | `models/weapons/weapons{,-lo}.glb` |
 
 Every file has a desktop version and a phone version (`-lo`, half the size, decimated for the model). game.js picks
 by quality (`LO` suffix). The service worker precaches both, and skips the desktop files at install on phones. New or
@@ -130,10 +131,36 @@ prop: add it to `props.json`, run both scripts, then call `prop()` where it goes
 
 All CC0, so no credit is required; it is given here anyway.
 
+## Weapons and hands (`make_weapons.py`)
+
+`weapons.json` lists the first-person weapons and hands. The longsword is Poly Haven's Antique Estoc (James Ray Cock,
+Ulan Cabanilla), the arakh its Wooden Handle Saber (Ulan Cabanilla) and the dragonglass dagger the hilt of its Ornate
+Medieval Dagger (Sofia Pahaoja), all CC0 and fetched with the props. Each is centred on the point where the hand
+closes, scaled and turned to fit, and decimated, keeping its UVs; the dagger's blade becomes a separate mesh,
+`daggerBlade`, which the game draws in its dragonglass material. The script models the rest:
+
+- the spear: an ash shaft with a leather-wrapped grip, an iron socket and butt, and a leaf blade with a midrib;
+- the torch: a rough-hewn shaft and a head of pitch-soaked cloth, charred at the top and bound with cord;
+- the bow: yew limbs on game.js's bow profile (`BOW_TIP`), a leather grip and horn nocks, in the bow's own units;
+- the hands, gloved: each finger is a jointed chain whose phalanges lie tangent to the grip, so the hand really
+  closes round it, with a thumb wrapping the other way. A skin modifier gives them volume, and they are fused with a
+  rounded palm and the wrist by voxel remeshing. A cuff, a bracer with three straps and a wool sleeve go up the
+  forearm. `fist` closes round a 21 mm grip (sword, spear, torch, bow) and `fistSmall` round 15 mm (dagger, arakh).
+  `drawHand` hooks the first two fingers round the bowstring either side of the arrow, and is placed so the string
+  runs up its y axis.
+
+Everything bakes like the props, plus roughness and metalness, into a 3×3 atlas of 512 px tiles: `weapons.glb`
+(about 1.5 MB: colour, normal and metal/roughness maps) and `weapons-lo.glb` (about 500 KB, decimated, maps at half
+size, no normal map). Meshes are in each weapon's frame: metres, grip at the origin, blade up, player behind (+z).
+The sword and arakh carry `flames` (points down the blade) in their glTF extras for the game's fire. game.js's
+`loadWeapons()` swaps the meshes in, places the hands (`HANDS`) and sets each weapon's view scale (`WEAPON_SCALE`).
+About 50 s on the CPU.
+
 ## Not done
 
 - No mesh compression. `gltfpack` (meshopt) could not be installed in the session that built this, so the .glb files
   are plain (geometry plus WebP textures, `EXT_texture_webp`), and the unused meshopt decoder was not vendored.
-- The braziers, banners, tables and figures are still game.js's procedural models. The weirwood was remodelled, and the
-  crates, barrels, shields, stumps, logs and rocks come from Poly Haven. Poly Haven's pines were too heavy for the
+- The braziers, banners, tables and figures are still game.js's procedural models. The weirwood, the first-person
+  weapons and hands were remodelled, and the crates, barrels, shields, stumps, logs and rocks come from Poly Haven.
+  The nocked arrow and the allies' weapons are still procedural. Poly Haven's pines were too heavy for the
   forest (hundreds of thousands of triangles each), so the trees stay procedural.
