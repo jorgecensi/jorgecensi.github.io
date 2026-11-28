@@ -17,6 +17,7 @@ runs each spec with a 420 s timeout (`SPEC_TIMEOUT=`). Logs and screenshots land
 |---|---|---|
 | `smoke.spec.js` | Loads with no page errors, failed requests or console errors; the menu shows; the real Begin button starts act 1 (`muster`, mounted); the WebGL canvas draws a scene (not one flat colour) on the menu and in play; Escape pauses and freezes the clock, Resume resumes. Runs in real time. | ~5 s |
 | `playthrough.spec.js` | `god(true)` + `bot(true)` from act 1 to the Night King and dawn, checked every simulation step: the sixteen phases in order, mounted until the horse falls (`afoot`), the trench lit during the fallback, the `#won` screen and its tally, `progress.act` back to 1 and a best run saved. | ~8 s |
+| `assets.spec.js` | Every file baked by `tools/winterfell-blender` is in `PRECACHE_URLS`; on `?q=high` and `?q=low` the lightmaps, sky panorama, weirwood model, baked stone and ice normal map all load and are in use (`assets()`), with no stale-lightmap or load-failure warning. | ~6 s |
 | `combat.spec.js` | A strike kills a wight 1.8 m ahead and not one behind; an idle player in act 3 is hurt and dies, the `#dead` screen shows and Try again restarts act 3 at 100 hp; starting act 2 saves a checkpoint and Continue shows (and works) after a reload. | ~8 s |
 
 ## Debug hook (`?debug=1`)
@@ -35,11 +36,26 @@ runs each spec with a 420 s timeout (`SPEC_TIMEOUT=`). Logs and screenshots land
 - `god(true)` makes the player invulnerable; `bot(true)` turns on the built-in test pilot.
 - `key(code, down)`, `look(yaw, pitch)` (yaw 0 faces north = -Z, the enemy; `Math.PI` faces
   the castle), `attack()` queues one strike, `spawn(x, z, { speed, hp })` adds a wight.
-- Raw objects: `G`, `P` (player), `wights`, `allies`, `progress`.
+- `ready()` resolves once the baked assets (sky, lightmaps, stone, weirwood) have loaded or failed to; `assets()` says
+  which are in use; `bakeDump()` is the world dump `tools/winterfell-blender/export_world.js` saves.
+- Raw objects: `G`, `P` (player), `wights`, `allies`, `progress`, `renderer`, `scene`, `composer`, `HQ`.
 
 World: horde musters at z=-30, clash at z=-250, Unsullied line at z=-14, trench z 8..12
 (bridge at |x|<4), gate at z=40 (|x|<5), courtyard z 41..100. Progress is in `localStorage`
 under `winterfell-progress-v1` (`{ v: 1, act, best, muted }`).
+
+## Screenshots and frame rate (`shots.js`)
+
+```
+node shots.js --out DIR [--gpu] [--q high|low|both] [--only a3-gate,a5-tree] [--w 1280 --h 720]
+```
+
+Builds nothing: it serves the existing `_site/` on port 4018, sets up each scene through the debug hook (menu,
+a1-lit, a1-charge, a1-clash, a2-hold, a2-trench, a3-gate, a3-yard, a3-keep, a4-halls, a5-grove, a5-tree, a5-dawn) with
+the HUD captions hidden, and writes `DIR/<scene>-<q>.png` plus `fps.json` (average fps, median and 95th-percentile
+frame time over two seconds, page errors). `--gpu` uses the real GPU (ANGLE on `d3d11`, `metal` or `gl` by platform,
+vsync and the frame cap off) for meaningful frame rates; without it SwiftShader renders, which
+is fine for pictures but slow. Compare before/after by running it on both checkouts.
 
 ## Gotchas
 
@@ -47,8 +63,9 @@ under `winterfell-progress-v1` (`{ v: 1, act, best, muted }`).
   launch fails with `Executable doesn't exist at .../chromium_headless_shell-<N>`, read `<N>`
   from `ls /opt/pw-browsers` and pin the Playwright whose
   `node_modules/playwright-core/browsers.json` lists that revision. Never run `playwright install`.
-- **WebGL needs SwiftShader.** `launch()` passes `--use-gl=swiftshader --enable-unsafe-swiftshader`;
-  without them headless Chromium has no WebGL context. The viewport is 960×540 at 1x to keep
+- **WebGL needs SwiftShader.** `launch()` passes `--use-gl=swiftshader --enable-unsafe-swiftshader`
+  (on Windows `--use-angle=swiftshader`: there `--use-gl=swiftshader` fails to validate the shadow-depth shaders and
+  the canvas comes out flat); without them headless Chromium has no WebGL context. The viewport is 960×540 at 1x to keep
   software rendering cheap.
 - **Service workers are blocked** in `launch()`. The page then logs the warning "Service Worker
   registration blocked by Playwright"; that and GL driver messages are ignored, every other
@@ -70,4 +87,6 @@ under `winterfell-progress-v1` (`{ v: 1, act, best, muted }`).
   below 25), so hp is not 100 throughout a god-mode run.
 - **Pointer lock**: Begin, Resume and Try again ask for pointer lock; in headless Chromium the
   request does nothing visible and the game carries on, so specs need no special handling.
+- **Windows (Git Bash).** `python3` may be the Microsoft Store stub and the bare `jekyll` may activate the wrong
+  gems; `run.sh` picks the first Python that runs and falls back to `bundle exec jekyll` (run `bundle install` once).
 - **Quality path.** The game picks high quality (moon shadows, normal maps) on desktop and low on touch devices. The specs run the default desktop path; add `&q=low` to the URL to exercise the phone path.

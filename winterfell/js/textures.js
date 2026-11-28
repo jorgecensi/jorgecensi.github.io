@@ -4,7 +4,7 @@
 //
 //   makeTextures() -> { stone, darkStone, wood, door, snow, mud, floor, bark, sky,
 //                       stoneN, darkStoneN, floorN, woodN, doorN, snowN, mudN, barkN,
-//                       snowDetail }
+//                       snowDetail, clouds }
 //
 // The `*N` canvases are tangent-space normal maps (OpenGL convention: +Y up
 // the image, flat = 128,128,255), the same size as their colour texture and
@@ -427,8 +427,8 @@ function planks(w, h, o) {
 function makeDoor() {
   const W = 256, H = 512;
   const { cv, H: plankH } = planks(W, H, {
-    seed: 4101, count: 5, base: [176, 124, 72], toneVar: 0.16, grain: 0.34,
-    streak: 0.2, knots: 0.5, grey: 0.12, joints: false,
+    seed: 4101, count: 5, base: [112, 92, 74], toneVar: 0.18, grain: 0.4,
+    streak: 0.26, knots: 0.5, grey: 0.38, joints: false,
   });
   const ctx = cv.getContext('2d');
   const rnd = mulberry32(4102);
@@ -838,6 +838,24 @@ function makeSnowDetail() {
   return cv;
 }
 
+// ------------------------------------------------------------------ clouds
+
+// Tiling cloud cover for the sky shader, 256 x 256: R is coverage (billowy
+// fbm, about half the area above 0.5), G is a finer field the shader uses to
+// break up the edges. Linear data, not colour.
+function makeClouds() {
+  const S = 256;
+  const A = fbm(S, S, 4, 4, 6, 9701, 0.55), B = fbm(S, S, 16, 16, 3, 9702, 0.6);
+  const cv = canvas(S, S), ctx = cv.getContext('2d');
+  const img = ctx.createImageData(S, S), px = img.data;
+  for (let i = 0; i < S * S; i++) {
+    const p = i * 4, a = clamp01((A[i] - 0.5) * 1.9 + 0.5);
+    px[p] = a * 255; px[p + 1] = B[i] * 255; px[p + 2] = 0; px[p + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return cv;
+}
+
 // ------------------------------------------------------------------ export
 
 export function makeTextures() {
@@ -880,5 +898,6 @@ export function makeTextures() {
   out.mudN = normalMap(mud.H, 256, 256, 3.0);
   out.barkN = normalMap(bark.H, 256, 256, 3.0);
   out.snowDetail = makeSnowDetail();
+  out.clouds = makeClouds();
   return out;
 }

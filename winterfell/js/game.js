@@ -6,6 +6,12 @@
 //   Act V   defend the weirwood, kill the White Walkers, bring down the Night King
 // Simulation runs in fixed 60 Hz steps (sim()); rendering is per animation frame.
 import * as THREE from '../lib/three.module.min.js';
+import { EffectComposer } from '../lib/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from '../lib/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../lib/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../lib/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from '../lib/addons/postprocessing/SMAAPass.js';
+import { GLTFLoader } from '../lib/addons/loaders/GLTFLoader.js';
 import { Sfx } from './sfx.js';
 import { makeTextures } from './textures.js';
 import { buildModels } from './models.js';
@@ -20,6 +26,7 @@ const STORE_KEY = 'winterfell-progress-v1';
 // High quality (moon shadows, normal maps) is the default on desktop; phones get the lighter path. `?q=high` or `?q=low` overrides.
 const QUALITY = new URLSearchParams(location.search).get('q');
 const HQ = QUALITY ? QUALITY === 'high' : !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const LO = HQ ? '' : '-lo';     // file suffix of the phone-sized baked assets (tools/winterfell-blender)
 
 // ── World layout (metres). North, where the dead come from, is -Z. ──
 const Z_MUSTER = -30;      // where the horde starts
@@ -66,8 +73,11 @@ function hallSeg(x, z) {
 }
 const STEP = 1 / 60;
 
-const NIGHT = new THREE.Color(0x070b16);
+// The fog colour. The sky shader fades to exactly this at the horizon, so fogged ground and sky meet without a seam.
+const NIGHT = new THREE.Color(0x0c121f);
 const DAWN = new THREE.Color(0xb7a08c);
+// A colour for something that gives off light: brighter than white on the high-quality path, so the bloom pass picks it up.
+const glow = (hex, k) => new THREE.Color(hex).multiplyScalar(HQ ? k : 1);
 
 // ── Progress ──
 let progress = { v: 1, act: 1, best: null, muted: false };
@@ -81,7 +91,9 @@ function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)
 const canvas = $('view');
 let renderer;
 try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    // High quality renders through a composer (bloom, then SMAA), so the canvas itself needs no multisampling.
+    // Phones keep the canvas's own MSAA, which costs little on their tiled GPUs.
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !HQ, powerPreference: 'high-performance' });
 } catch (e) {
     document.querySelector('#menu .lead').textContent = 'This game needs WebGL, which this browser could not start.';
     throw e;
@@ -121,10 +133,59 @@ for (let i = 0; i < 4; i++) {
     scene.add(l);
     fireLights.push(l);
 }
+// Environment maps for the physically based materials (steel, ice, dragonglass), made at load: a gradient sphere with
+// a few bright patches (the moon, fires) blurred by PMREM. Lambert materials ignore scene.environment.
+const ENV = (() => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const make = (top, hor, gnd, spots) => {
+        const s = new THREE.Scene();
+        s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+            side: THREE.BackSide,
+            uniforms: { top: { value: new THREE.Color(top) }, hor: { value: new THREE.Color(hor) }, gnd: { value: new THREE.Color(gnd) } },
+            vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: `uniform vec3 top, hor, gnd; varying vec3 vP;
+                void main() { float y = normalize(vP).y; gl_FragColor = vec4(y > 0.0 ? mix(hor, top, pow(y, 0.45)) : mix(hor, gnd, pow(-y, 0.3)), 1.0); }`
+        })));
+        for (const [x, y, z, r, R, G, B] of spots) {
+            const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(R, G, B) }));
+            m.position.set(x, y, z).normalize().multiplyScalar(8);
+            s.add(m);
+        }
+        const t = pmrem.fromScene(s, 0.03).texture;
+        s.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+        return t;
+    };
+    const m = MOON_DIR;
+    const out = {
+        night: make(0x10182a, 0x2a3348, 0x5a6378, [[m.x, m.y, m.z, 0.5, 6, 6.4, 7.2], [-0.8, 0.05, -0.6, 0.9, 2.4, 1.1, 0.35], [0.7, 0.04, -0.7, 0.7, 2, 0.9, 0.3], [0, 0.03, 1, 1.4, 1.2, 0.55, 0.2]]),
+        halls: make(0x1a120c, 0x3a2618, 0x221812, [[1, 0.25, 0.2, 0.9, 5, 2.4, 0.8], [-1, 0.25, -0.3, 0.9, 5, 2.4, 0.8], [0.2, 0.3, -1, 0.8, 4, 1.9, 0.6], [-0.3, 0.2, 1, 0.8, 4, 1.9, 0.6]]),
+        dawn: make(0x8aa4c8, 0xd8c0a8, 0x9a9a9c, [[0.3, 0.12, -1, 1.2, 9, 7, 5]])
+    };
+    pmrem.dispose();
+    return out;
+})();
+scene.environment = ENV.night;
+
+// High quality: the scene renders to a half-float target, bright things (fire, the moon, lit windows) bloom, then the
+// output pass applies tone mapping and sRGB and SMAA smooths the edges. Bloom works on scene-linear values, so only
+// what is brighter than `threshold` before tone mapping glows.
+let composer = null, bloom = null;
+if (HQ) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.55, 0.92);
+    // Glow is soft by nature: run its blur chain at half the size the composer asks for (it halves again inside).
+    const bloomSize = bloom.setSize.bind(bloom);
+    bloom.setSize = (w, h) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+    composer.addPass(new SMAAPass(256, 256));
+}
 
 function resize() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false);
+    if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     camera.aspect = w / h;
     camera.fov = w < h ? 86 : 74;
     camera.updateProjectionMatrix();
@@ -154,18 +215,42 @@ function merge(list, tile = 4) {
         if (g.attributes.color) col.set(g.attributes.color.array, o * 3);
         o += g.attributes.position.count;
     }
-    for (let i = 0; i < n; i++) {
-        const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-        const ax = Math.abs(nor[i * 3]), ay = Math.abs(nor[i * 3 + 1]), az = Math.abs(nor[i * 3 + 2]);
-        if (ay >= ax && ay >= az) { uv[i * 2] = x / tile; uv[i * 2 + 1] = z / tile; }
-        else if (ax >= az) { uv[i * 2] = z / tile; uv[i * 2 + 1] = y / tile; }
-        else { uv[i * 2] = x / tile; uv[i * 2 + 1] = y / tile; }
+    // Upward faces take x and z. Side faces take height for v and, for u, the distance along the face's own horizontal
+    // direction (from the triangle's flat normal), so angled walls and round towers are not stretched.
+    for (let t = 0; t < n; t += 3) {
+        const a = t * 3, b = a + 3, c = a + 6;
+        const e1x = pos[b] - pos[a], e1y = pos[b + 1] - pos[a + 1], e1z = pos[b + 2] - pos[a + 2];
+        const e2x = pos[c] - pos[a], e2y = pos[c + 1] - pos[a + 1], e2z = pos[c + 2] - pos[a + 2];
+        let fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+        if (fx * fx + fy * fy + fz * fz < 1e-12) { fx = nor[a]; fy = nor[a + 1]; fz = nor[a + 2]; }
+        const ay = Math.abs(fy), h = Math.hypot(fx, fz);
+        let tx = fz, tz = -fx;
+        if (Math.abs(tx) >= Math.abs(tz) ? tx < 0 : tz < 0) { tx = -tx; tz = -tz; }
+        if (h > 1e-9) { tx /= h; tz /= h; }
+        for (let i = t; i < t + 3; i++) {
+            const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+            if (ay >= h) { uv[i * 2] = x / tile; uv[i * 2 + 1] = z / tile; }
+            else { uv[i * 2] = (x * tx + z * tz) / tile; uv[i * 2 + 1] = y / tile; }
+        }
     }
     const out = new THREE.BufferGeometry();
     out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (tinted) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return out;
+}
+/** Join geometries that carry their own UVs (sprites, quads), keeping those UVs. */
+function concat(list) {
+    const parts = list.map((g) => (g.index ? g.toNonIndexed() : g));
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) {
+        const size = parts[0].attributes[name].itemSize;
+        const arr = new Float32Array(parts.reduce((s, g) => s + g.attributes[name].count * size, 0));
+        let o = 0;
+        for (const g of parts) { arr.set(g.attributes[name].array, o); o += g.attributes[name].array.length; }
+        out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
     return out;
 }
 /** A copy of a model geometry placed in the world: scaled, turned about Y, then moved. */
@@ -213,6 +298,27 @@ const flameTex = canvasTex(64, (g, s) => {
     g.fillStyle = r;
     g.fillRect(0, 0, s, s);
 });
+// A tongue of flame, taller than wide and brightest low down, for flames held close to the eye.
+const tongueTex = canvasTex(64, (g, s) => {
+    g.translate(s / 2, s * 0.64); g.scale(1, 1.75);
+    const r = g.createRadialGradient(0, 0, 0, 0, 0, s * 0.3);
+    r.addColorStop(0, 'rgba(255,214,150,1)');
+    r.addColorStop(0.3, 'rgba(255,150,58,.8)');
+    r.addColorStop(0.65, 'rgba(214,70,16,.28)');
+    r.addColorStop(1, 'rgba(160,30,0,0)');
+    g.fillStyle = r;
+    g.fillRect(-s, -s, s * 2, s * 2);
+});
+// A soft round dot: snowflakes and flying shards (without a map, points are drawn as squares).
+const dotTex = canvasTex(64, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, 'rgba(255,255,255,1)');
+    r.addColorStop(0.3, 'rgba(255,255,255,.8)');
+    r.addColorStop(0.65, 'rgba(255,255,255,.2)');
+    r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r;
+    g.fillRect(0, 0, s, s);
+});
 const TX = makeTextures();
 const MD = buildModels(THREE);
 function tex(canvas, rx = 1, ry = 1, linear = false) {
@@ -224,11 +330,58 @@ function tex(canvas, rx = 1, ry = 1, linear = false) {
     return t;
 }
 const snowTex = tex(TX.snow, 90, 130);
-// Night sky on the inside of a sphere that follows the camera.
-const sky = new THREE.Mesh(new THREE.SphereGeometry(290, 28, 16),
-    new THREE.MeshBasicMaterial({ map: tex(TX.sky), side: THREE.BackSide, fog: false, depthWrite: false, transparent: true }));
+// Night sky on the inside of a sphere that follows the camera. The sky panorama rendered in Blender (sky/sky.webp, phones
+// sky-lo.webp; see tools/winterfell-blender/render_sky.py) gives the stars, the milky band, the moon and a high moonlit
+// cloud deck; until it loads, or if it never does, the painted canvas texture stands in. A lower cloud deck drifts over
+// either, silvered towards the moon, and the horizon glows into the fog colour.
+const cloudTex = tex(TX.clouds, 1, 1, true);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(290, 40, 20), new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex(TX.sky) }, pano: { value: null }, usePano: { value: 0 }, clouds: { value: cloudTex }, fogCol: { value: scene.fog.color }, moonDir: { value: MOON_DIR },
+        time: { value: 0 }, dawn: { value: 0 }, moonBoost: { value: HQ ? 2.2 : 0 } },
+    vertexShader: `varying vec3 vDir; varying vec2 vUv;
+        void main() { vUv = uv; vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D map, pano, clouds; uniform vec3 fogCol, moonDir; uniform float time, dawn, moonBoost, usePano;
+        varying vec3 vDir; varying vec2 vUv;
+        void main() {
+            vec3 d = normalize(vDir);
+            float el = d.y, md = max(dot(d, moonDir), 0.0);
+            // The panorama is equirectangular by view direction: u = 0.75 + atan(z, x) / 2pi, v = 0.5 + asin(y) / pi.
+            vec3 base = usePano > 0.5 ? texture2D(pano, vec2(fract(0.75 + atan(d.z, d.x) * 0.1591549), asin(clamp(el, -1.0, 1.0)) * 0.3183099 + 0.5)).rgb
+                : texture2D(map, vUv).rgb;
+            vec3 col = base * (1.0 - dawn) * (1.0 + moonBoost * smoothstep(0.9986, 0.9991, md));
+            // The cloud deck: the view ray meets a plane overhead, so clouds crowd together towards the horizon.
+            vec2 p = d.xz / (max(el, 0.0) + 0.1) * 0.16 + vec2(time * 0.0035, time * 0.0012);
+            float c = texture2D(clouds, p).r + (texture2D(clouds, p * 3.7 - vec2(time * 0.006, 0.0)).g - 0.5) * 0.4;
+            float cov = smoothstep(0.42, 0.78, c) * smoothstep(-0.02, 0.1, el) * (1.0 - 0.8 * smoothstep(0.9984, 0.9991, md));
+            float edge = smoothstep(0.42, 0.6, c) - smoothstep(0.6, 0.85, c);
+            vec3 cloud = fogCol * 1.25 + vec3(0.016, 0.02, 0.03) * (0.4 + edge) + vec3(0.07, 0.085, 0.11) * pow(md, 10.0) * (0.5 + edge);
+            col = mix(col, cloud, cov * 0.94);
+            // Horizon: a low glow (snow and distant fires lighting the haze) that settles into the fog colour.
+            float band = exp(-max(el, 0.0) * 7.0);
+            col += (fogCol * 0.9 + vec3(0.012, 0.008, 0.004)) * band * (1.0 - cov * 0.5);
+            col = mix(col, fogCol, smoothstep(0.035, -0.01, el));
+            // Dawn: a pale sky over a warm horizon, with the clouds lit from below.
+            vec3 day = mix(fogCol * 1.05, vec3(0.32, 0.42, 0.6), smoothstep(0.0, 0.6, el));
+            day = mix(day, vec3(0.62, 0.52, 0.46), cov * 0.75);
+            col = mix(col, day, dawn);
+            gl_FragColor = vec4(col, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+        }`,
+    side: THREE.BackSide, depthWrite: false, fog: false
+}));
 sky.renderOrder = -1;
 scene.add(sky);
+const skyReady = new Promise((done) => new THREE.TextureLoader().load(`sky/sky${LO}.webp`, (t) => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    // No mipmaps: the seam where u wraps would pick the smallest one and draw a line down the sky.
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.wrapS = THREE.RepeatWrapping;
+    sky.material.uniforms.pano.value = t;
+    sky.material.uniforms.usePano.value = 1;
+    done();
+}, undefined, () => { console.warn('sky panorama failed to load; keeping the painted sky'); done(); }));
 
 // ── Static world ──
 const obstacles = [];   // axis-aligned boxes walkers cannot enter: { x0, x1, z0, z1, on }
@@ -236,7 +389,7 @@ function obstacle(x0, x1, z0, z1, on = true) { const o = { x0, x1, z0, z1, on };
 const stone = new THREE.MeshLambertMaterial({ color: 0xc8ccd6, map: tex(TX.stone, 1.33, 1.33) });
 const darkStone = new THREE.MeshLambertMaterial({ color: 0xb4b8c4, map: tex(TX.darkStone, 1.33, 1.33) });
 const wood = new THREE.MeshLambertMaterial({ color: 0xc9b8a6, map: tex(TX.wood, 3.3, 3.3) });
-const doorMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: tex(TX.door) });
+const doorMat = new THREE.MeshLambertMaterial({ color: 0xd6d0ca, map: tex(TX.door) });
 const floorMat = new THREE.MeshLambertMaterial({ color: 0xb8b2aa, map: tex(TX.floor) });
 const propMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 /** Relief from a normal map, on the high-quality path only. */
@@ -250,11 +403,114 @@ relief(darkStone, TX.darkStoneN, 1.33, 1.33, 1.2);
 relief(wood, TX.woodN, 3.3, 3.3, 0.8);
 relief(doorMat, TX.doorN, 1, 1, 1);
 relief(floorMat, TX.floorN, 1, 1, 1);
-function addMesh(geo, mat) {
+// The stone baked in Blender (tools/winterfell-blender/bake_materials.py; phones get the half-size -lo files and no
+// normal maps) takes over from the canvas textures as it loads. The image is swapped inside the same texture object, so
+// every material that shares it, the lightmapped copies included, follows. (Disposing first matters: the GPU copy was
+// allocated at the canvas's size, and an upload of a larger image into it fails.)
+function swapImage(t, url) {
+    return new THREE.ImageLoader().loadAsync(url).then((img) => { t.dispose(); t.image = img; t.needsUpdate = true; })
+        .catch(() => console.warn('could not load ' + url + '; keeping the canvas texture'));
+}
+const texturesReady = Promise.all([
+    swapImage(stone.map, `textures/stone${LO}.webp`), swapImage(darkStone.map, `textures/darkStone${LO}.webp`),
+    HQ && swapImage(stone.normalMap, 'textures/stone-normal.webp'), HQ && swapImage(darkStone.normalMap, 'textures/darkStone-normal.webp')
+]);
+// Static meshes that tools/winterfell-blender bakes lightmaps for, by name. Once the lightmaps load (see loadBaked()),
+// each gets lightmap UVs and a lightmapped copy of its material; until then, or if they never load, it is lit as before.
+const BAKED = {};
+function addMesh(geo, mat, bake) {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = m.receiveShadow = HQ && !mat.isMeshBasicMaterial;
     scene.add(m);
+    if (bake) { m.name = bake; BAKED[bake] = m; }
     return m;
+}
+const LM_MATS = [];
+const WEIRWOOD = [];
+/**
+ * The weirwood modelled and baked in Blender (tools/winterfell-blender/make_weirwood.py; phones get the lighter
+ * weirwood-lo.glb). It replaces the procedural stand-in once loaded; the collision box and GROVE stay game.js's own.
+ * Its materials become Lambert like the rest of the world (the glTF ones are physically based, and the environment map
+ * would light them twice over the hemisphere light), and the leaf cards are alpha-tested and double-sided.
+ */
+async function loadWeirwood() {
+    const gltf = await new GLTFLoader().loadAsync(`models/weirwood${LO}.glb`);
+    const tree = gltf.scene;
+    tree.position.set(GROVE.treeX, 0, GROVE.treeZ);
+    tree.traverse((o) => {
+        if (!o.isMesh) return;
+        const src = o.material, leaves = /^leaves/.test(src.name);
+        const mat = new THREE.MeshLambertMaterial({ map: src.map, side: leaves ? THREE.DoubleSide : THREE.FrontSide, alphaTest: leaves ? 0.5 : 0 });
+        if (HQ && src.normalMap) { mat.normalMap = src.normalMap; mat.normalScale.copy(src.normalScale); }
+        src.dispose();
+        o.material = mat;
+        o.castShadow = o.receiveShadow = HQ;
+    });
+    scene.add(tree);
+    for (const m of WEIRWOOD) { scene.remove(m); m.geometry.dispose(); }
+}
+/**
+ * Lightmaps baked in Blender (tools/winterfell-blender/bake_lightmaps.py) for the BAKED meshes: sky light with its
+ * occlusion and the snow's bounce, plus, on phones, the moon with its shadows. The geometry stays game.js's own; the bake
+ * ships an atlas per group, phone-sized as <group>-lo.webp, and the lightmap UVs (<group>.uv1: uint16 pairs in the order
+ * of each mesh's non-indexed vertices). manifest.json records each mesh's vertex count and a position checksum, so a mesh
+ * whose layout changed since the bake keeps plain lighting instead of a lightmap that no longer fits; rerun the bake then.
+ * ?nobake=1 skips all of it (export_world.js uses that).
+ */
+async function loadBaked() {
+    if (new URLSearchParams(location.search).has('nobake')) return;
+    const base = 'lightmaps/';
+    let man;
+    try { man = await (await fetch(base + 'manifest.json')).json(); } catch (e) { console.warn('no lightmaps', e); return; }
+    const texLoader = new THREE.TextureLoader();
+    await Promise.all(Object.entries(man.groups).map(async ([group, g]) => {
+        const [tex, buf] = await Promise.all([texLoader.loadAsync(`${base}${group}${LO}.webp`),
+            fetch(`${base}${group}.uv1`).then((r) => r.arrayBuffer())]);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.channel = 1;
+        // Light varies slowly and islands sit close together in the atlas: no mipmaps, so no bleeding between them.
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        // The variant that holds the moon's direct light replaces the directional light, not just the hemisphere light.
+        const moonBaked = (HQ ? g.hq : g.lq).includes('moonD');
+        const uv = new Uint16Array(buf);
+        const mats = new Map();
+        let off = 0;
+        for (const [name, count, sum] of g.meshes) {
+            const slice = uv.subarray(off * 2, (off + count) * 2);
+            off += count;
+            const m = BAKED[name];
+            if (!m) continue;
+            m.updateMatrixWorld(true);
+            const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+            const p = geo.attributes.position, w = new THREE.Vector3();
+            let s = 0;
+            for (let i = 0; i < p.count; i++) { w.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); s += Math.abs(w.x) + Math.abs(w.y) + Math.abs(w.z); }
+            if (p.count !== count || Math.abs(s - sum) > 1e-4 * sum + 1) {
+                console.warn(`lightmap for ${name} is stale (layout changed since the bake): rerun tools/winterfell-blender`);
+                continue;
+            }
+            geo.setAttribute('uv1', new THREE.BufferAttribute(slice, 2, true));
+            if (geo !== m.geometry) { m.geometry.dispose(); m.geometry = geo; }
+            if (!mats.has(m.material)) mats.set(m.material, lightmapped(m.material, tex, man.scale, moonBaked));
+            m.material = mats.get(m.material);
+        }
+    }));
+}
+/** A copy of mat lit by the lightmap in place of the hemisphere light (and the moon, when moonBaked). */
+function lightmapped(mat, tex, scale, moonBaked) {
+    const lm = mat.clone();
+    lm.lightMap = tex;
+    // The bake stores irradiance / pi times scale; three.js adds lightMap * lightMapIntensity to the irradiance.
+    lm.userData.lm = Math.PI / scale;
+    lm.lightMapIntensity = lm.userData.lm;
+    // three.js writes the light counts into the shader as text after this hook runs, so the loops over the replaced
+    // lights are cut from the chunk itself: a count of 0 skips them.
+    const chunk = THREE.ShaderChunk.lights_fragment_begin.replace(moonBaked ? /NUM_(HEMI|DIR)_LIGHTS\b/g : /NUM_HEMI_LIGHTS\b/g, '0');
+    lm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', chunk); };
+    lm.customProgramCacheKey = () => 'lightmapped' + (moonBaked ? '-moon' : '');
+    LM_MATS.push(lm);
+    return lm;
 }
 
 const BRAZIERS = [];
@@ -291,7 +547,7 @@ function buildWorld() {
     // The yard is trampled mud, not snow.
     const mudMat = new THREE.MeshLambertMaterial({ color: 0xb0aca6, map: tex(TX.mud, 17, 30) });
     relief(mudMat, TX.mudN, 17, 30, 1);
-    const yard = addMesh(new THREE.PlaneGeometry(105, 183), mudMat);
+    const yard = addMesh(new THREE.PlaneGeometry(105, 183), mudMat, 'yard');
     yard.castShadow = false;
     yard.rotation.x = -Math.PI / 2;
     yard.position.set(43.5, 0.02, 131.5);
@@ -312,8 +568,8 @@ function buildWorld() {
         MM.walls.push([x0, z0, x1, z1]);
     };
     const tower = (x, z, r, h, solid = true) => {
-        const g = new THREE.CylinderGeometry(r, r * 1.08, h, 10); g.translate(x, h / 2, z); darkG.push(g);
-        const roof = new THREE.ConeGeometry(r * 1.15, r * 1.3, 10); roof.translate(x, h + r * 0.65, z); roofG.push(roof);
+        const g = new THREE.CylinderGeometry(r, r * 1.08, h, 18); g.translate(x, h / 2, z); darkG.push(g);
+        const roof = new THREE.ConeGeometry(r * 1.15, r * 1.3, 18); roof.translate(x, h + r * 0.65, z); roofG.push(roof);
         if (solid) obstacle(x - r * 0.8, x + r * 0.8, z - r * 0.8, z + r * 0.8);
         MM.rounds.push([x, z, r]);
     };
@@ -389,16 +645,16 @@ function buildWorld() {
     { const m = addMesh(box(18, 5, 9, -55, 2.5, 49.5), new THREE.MeshPhongMaterial({ color: 0x9fb8a0, emissive: 0x1c2a14, transparent: true, opacity: 0.55, shininess: 90 }));
       m.castShadow = false; obstacle(-64, -46, 45, 54); MM.blds.push([-64, -46, 45, 54]); }
 
-    addMesh(merge(stoneG), stone);
-    addMesh(merge(darkG), darkStone);
-    addMesh(merge(roofG), new THREE.MeshLambertMaterial({ color: 0x23262d }));
-    addMesh(merge(glowG), new THREE.MeshBasicMaterial({ color: 0xffb060 }));
+    addMesh(merge(stoneG), stone, 'castle-stone');
+    addMesh(merge(darkG), darkStone, 'castle-dark');
+    addMesh(merge(roofG), new THREE.MeshLambertMaterial({ color: 0x23262d }), 'castle-roof');
+    addMesh(merge(glowG), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 2.2) }), 'castle-windows');
 
     // The Great Keep's door: a pale stone porch, two oak leaves, and firelight behind them once they open.
     { const [kx, kz] = KEEP_DOOR;
-      addMesh(merge([box(1, 5.8, 1.2, kx - 3.2, 2.9, kz - 0.5), box(1, 5.8, 1.2, kx + 3.2, 2.9, kz - 0.5), box(7.6, 1.1, 1.5, kx, 6.3, kz - 0.6), box(7, 0.24, 2.2, kx, 0.12, kz - 1.4)], 2.5), stone);
+      addMesh(merge([box(1, 5.8, 1.2, kx - 3.2, 2.9, kz - 0.5), box(1, 5.8, 1.2, kx + 3.2, 2.9, kz - 0.5), box(7.6, 1.1, 1.5, kx, 6.3, kz - 0.6), box(7, 0.24, 2.2, kx, 0.12, kz - 1.4)], 2.5), stone, 'keep-porch');
       pair('keep', kx, kz - 0.14, 2.7, 5.2);
-      keepGlow = addMesh(new THREE.PlaneGeometry(5.4, 5.2), new THREE.MeshBasicMaterial({ color: 0xffb060, fog: false }));
+      keepGlow = addMesh(new THREE.PlaneGeometry(5.4, 5.2), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 1.8), fog: false }));
       keepGlow.rotation.y = Math.PI; keepGlow.position.set(kx, 2.6, kz - 0.03); keepGlow.visible = false; }
     // Gate
     pair('gate', 0, WALL_Z + 0.5, GATE_HALF, 8);
@@ -454,9 +710,9 @@ function buildWorld() {
             if (!anyHall(h.x1 + 0.3, cz)) hw.push(box(0.5, WH, 1, h.x1 + 0.25, WH / 2, cz));
         }
     }
-    addMesh(merge(hw), stone);
-    addMesh(merge([box(40, 0.1, 88, 205, 0.03, -41)], 3), floorMat);
-    addMesh(merge([box(40, 0.4, 88, 205, WH + 0.2, -41)]), darkStone);
+    addMesh(merge(hw), stone, 'halls-walls');
+    addMesh(merge([box(40, 0.1, 88, 205, 0.03, -41)], 3), floorMat, 'halls-floor');
+    addMesh(merge([box(40, 0.4, 88, 205, WH + 0.2, -41)]), darkStone, 'halls-ceiling');
     // Long tables with benches, roof beams, and a stone lintel over every doorway.
     const hallWood = [box(2, 0.12, 17, 194, 0.9, -15.5), box(2, 0.12, 17, 206, 0.9, -15.5)];
     for (const x of [194, 206]) {
@@ -464,13 +720,13 @@ function buildWorld() {
         hallWood.push(box(0.4, 0.08, 16.5, x - 1.25, 0.5, -15.5), box(0.4, 0.08, 16.5, x + 1.25, 0.5, -15.5));
     }
     for (let z = -27; z <= -3; z += 6) hallWood.push(box(24, 0.5, 0.5, 200, WH - 0.3, z));
-    addMesh(merge(hallWood, 1.5), wood);
+    addMesh(merge(hallWood, 1.5), wood, 'halls-wood');
     addMesh(merge([box(6, 1.2, 0.9, 200, 5.4, -29.8), box(0.9, 1.2, 6, 202.3, 5.4, -52.5), box(6, 1.2, 0.9, 219.5, 5.4, -55.2),
-        box(6, 1.4, 0.5, 219.5, 5.3, -81.8), box(0.5, 4.6, 0.5, 216.9, 2.3, -81.8), box(0.5, 4.6, 0.5, 222.1, 2.3, -81.8)], 2.5), darkStone);
+        box(6, 1.4, 0.5, 219.5, 5.3, -81.8), box(0.5, 4.6, 0.5, 216.9, 2.3, -81.8), box(0.5, 4.6, 0.5, 222.1, 2.3, -81.8)], 2.5), darkStone, 'halls-lintels');
     pair('hallIn', 200, -0.12, 2.6, 4.8);
     pair('hallOut', 219.5, -81.84, 2.3, 4.6);
     setDoors('hallOut', -0.45, 0, true);     // ajar, with cold light from the godswood behind it
-    const cold = addMesh(new THREE.PlaneGeometry(4.6, 4.6), new THREE.MeshBasicMaterial({ color: 0x8fb8e8, fog: false }));
+    const cold = addMesh(new THREE.PlaneGeometry(4.6, 4.6), new THREE.MeshBasicMaterial({ color: glow(0x8fb8e8, 1.6), fog: false }));
     cold.position.set(219.5, 2.3, -81.97);
 
     // Act V: the godswood, inside the walls. Pines fill its corners and edges round a clearing, and the weirwood.
@@ -484,8 +740,9 @@ function buildWorld() {
         MM.rounds.push([x, z, 1.2, 1]);
     }
     addMesh(merge(pines), propMat);
-    addMesh(at(MD.props.weirwood, GROVE.treeX, 0, GROVE.treeZ), propMat);
-    addMesh(at(MD.props.weirwoodLeaves, GROVE.treeX, 0, GROVE.treeZ), propMat);
+    // Stand-ins until the modelled weirwood loads (see loadWeirwood()).
+    WEIRWOOD.push(addMesh(at(MD.props.weirwood, GROVE.treeX, 0, GROVE.treeZ), propMat),
+        addMesh(at(MD.props.weirwoodLeaves, GROVE.treeX, 0, GROVE.treeZ), propMat));
     // Dressing: banners by the gate and the keep door, barricades out on the flanks, dead trees on the field.
     for (const [x, z, ry] of [[-14.5, 35, 0], [14.5, 35, 0], [KEEP_DOOR[0] - 7.5, 123, Math.PI], [KEEP_DOOR[0] + 7.5, 123, Math.PI], [54, 167, Math.PI], [70, 167, Math.PI]]) bz.push(at(MD.props.banner, x, 0, z, ry));
     for (const side of [-1, 1]) for (let x = 44; x <= 84; x += 4) {
@@ -497,10 +754,44 @@ function buildWorld() {
         bz.push(at(MD.props.deadTree, x, 0, z, rand(TAU), rand(0.8, 1.3)));
         obstacle(x - 0.35, x + 0.35, z - 0.35, z + 0.35);
     }
-    obstacle(GROVE.treeX - 1.3, GROVE.treeX + 1.3, GROVE.treeZ - 1.3, GROVE.treeZ + 1.3);
+    // The trunk is about 1.5 m round at eye height and its roots flare wider, so keep the eye well clear of the bark.
+    obstacle(GROVE.treeX - 1.9, GROVE.treeX + 1.9, GROVE.treeZ - 1.9, GROVE.treeZ + 1.9);
     addMesh(merge(bz), propMat);
 }
 buildWorld();
+
+/**
+ * Points fade out as they come within `near`..`far` metres of the eye (a point sprite this close fills the screen).
+ * With `sized`, each point's size is also scaled by its `aSize` attribute.
+ */
+function nearFade(mat, near, far, sized = false) {
+    mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = (sized ? 'attribute float aSize;\n' : '') + 'varying float vNear;\n' + sh.vertexShader.replace('gl_PointSize = size;',
+            `gl_PointSize = size${sized ? ' * aSize' : ''};\n\tvNear = smoothstep(${near.toFixed(2)}, ${far.toFixed(2)}, -mvPosition.z);`);
+        sh.fragmentShader = 'varying float vNear;\n' + sh.fragmentShader.replace('#include <premultiplied_alpha_fragment>',
+            'gl_FragColor.a *= vNear;\n#include <premultiplied_alpha_fragment>');
+    };
+    return mat;
+}
+
+// The ice blade: cracked ice (a normal map baked in Blender) under a smooth glaze (the clearcoat keeps its own normals).
+let iceMat;
+new THREE.TextureLoader().load(`textures/ice-normal${LO}.webp`, (t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    iceMat.normalMap = t;
+    iceMat.normalScale.set(0.7, 0.7);
+    iceMat.needsUpdate = true;
+});
+/** UVs for a model geometry by planar projection on its two longest extents (models.js builds none). */
+function planarUV(geo, perMetre) {
+    geo.computeBoundingBox();
+    const size = geo.boundingBox.getSize(new THREE.Vector3());
+    const [a, b] = [0, 1, 2].sort((i, j) => size.getComponent(j) - size.getComponent(i));
+    const p = geo.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getComponent(i, a) * perMetre; uv[i * 2 + 1] = p.getComponent(i, b) * perMetre; }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return geo;
+}
 
 // ── Fire particles: every brazier, plus the trench once it is lit ──
 const fire = (() => {
@@ -508,7 +799,7 @@ const fire = (() => {
     trenchEmitter = { x: 0, y: 0.1, z: 10, w: 88, d: 1.6, h: 3.4, n: 760, src: { on: false } };
     emitters.push(trenchEmitter);
     const total = emitters.reduce((s, e) => s + e.n, 0);
-    const pos = new Float32Array(total * 3), col = new Float32Array(total * 3);
+    const pos = new Float32Array(total * 3), col = new Float32Array(total * 3), size = new Float32Array(total);
     const em = [], ox = [], oz = [], ph = [], sp = [];
     for (const e of emitters) for (let i = 0; i < e.n; i++) {
         em.push(e); ox.push(rand(-e.w, e.w)); oz.push(rand(-e.d, e.d)); ph.push(rand()); sp.push(rand(0.6, 1.3));
@@ -516,25 +807,147 @@ const fire = (() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({
-        size: 1.5, map: flameTex, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false
-    }));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    const pts = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({
+        size: 1.6, map: tongueTex, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false
+    }), 0.8, 2.6, true));
     pts.frustumCulled = false;
     scene.add(pts);
+    // The cores burn brighter than white on the high-quality path, which is what makes them bloom.
+    const HOT = HQ ? 1.9 : 1;
+    // Phones get no bloom, so each brazier carries a faint halo of firelight instead.
+    let halo = null;
+    if (!HQ) {
+        const hp = new Float32Array(BRAZIERS.length * 3);
+        BRAZIERS.forEach((b, i) => hp.set([b.x, 1.9, b.z], i * 3));
+        const hg = new THREE.BufferGeometry();
+        hg.setAttribute('position', new THREE.BufferAttribute(hp, 3));
+        halo = new THREE.Points(hg, nearFade(new THREE.PointsMaterial({ size: 5, map: flameTex, color: 0x7a3a14, blending: THREE.AdditiveBlending,
+            depthWrite: false, transparent: true, fog: false }), 2, 6));
+        scene.add(halo);
+    }
     return {
         update(t) {
             for (let i = 0; i < total; i++) {
                 const e = em[i];
                 if (!e.src.on) { pos[i * 3 + 1] = -60; continue; }
                 const life = (ph[i] + t * sp[i]) % 1;
-                pos[i * 3] = e.x + ox[i] + Math.sin(t * 3 + i) * 0.12;
+                pos[i * 3] = e.x + ox[i] + Math.sin(t * 3 + i) * 0.12 * (1 + life);
                 pos[i * 3 + 1] = e.y + life * e.h;
                 pos[i * 3 + 2] = e.z + oz[i];
-                const k = (1 - life) * (1 - life);
-                col[i * 3] = k; col[i * 3 + 1] = k * (0.6 - 0.35 * life); col[i * 3 + 2] = k * 0.12;
+                // Tongues narrow as they climb: big and hot at the root, small and red at the tip.
+                size[i] = 1.05 - life * 0.65;
+                const k = (1 - life) * (1 - life) * HOT;
+                // The texture is already orange: a pale root that reddens as it climbs.
+                col[i * 3] = k; col[i * 3 + 1] = k * (0.9 - 0.5 * life); col[i * 3 + 2] = k * (0.6 - 0.5 * life);
             }
             geo.attributes.position.needsUpdate = true;
             geo.attributes.color.needsUpdate = true;
+            geo.attributes.aSize.needsUpdate = true;
+        }
+    };
+})();
+
+// ── Embers and smoke over every fire near the camera: braziers, the lit trench, the player's burning weapon ──
+const smokeTex = canvasTex(64, (g, s) => {
+    // A puff made of overlapping soft blobs, so it does not read as a disc.
+    let seed = 7;
+    const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 14; i++) {
+        const a = r() * TAU, d = r() * s * 0.16, x = s / 2 + Math.cos(a) * d, y = s / 2 + Math.sin(a) * d, rad = s * (0.16 + r() * 0.16);
+        const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+        gr.addColorStop(0, 'rgba(255,255,255,.32)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    }
+});
+const sparks = (() => {
+    const pool = (n, mat, sized) => {
+        const pos = new Float32Array(n * 3).fill(-60), col = new Float32Array(n * 4), vel = new Float32Array(n * 3);
+        const life = new Float32Array(n), age = new Float32Array(n), size = sized ? new Float32Array(n) : null;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+        if (sized) geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+        const pts = new THREE.Points(geo, mat);
+        pts.frustumCulled = false;
+        scene.add(pts);
+        return { n, pos, col, vel, life, age, size, geo, next: 0, acc: new Map() };
+    };
+    const embers = pool(700, nearFade(new THREE.PointsMaterial({ size: 0.07, map: dotTex, vertexColors: true, blending: THREE.AdditiveBlending,
+        depthWrite: false, transparent: true, fog: false }), 0.9, 2.4), false);
+    const smoke = pool(HQ ? 360 : 160, nearFade(new THREE.PointsMaterial({ size: 1, map: smokeTex, vertexColors: true, depthWrite: false,
+        transparent: true }), 0.6, 3, true), true);
+    const HOT = HQ ? 2.6 : 1;      // embers brighter than white bloom on the high-quality path
+    /** Spawn `rate` per second at (x, y, z) ± spread, keyed so fractional rates add up across frames. */
+    function emit(p, key, rate, dt, x, y, z, sx, sz, init) {
+        let a = (p.acc.get(key) || 0) + rate * dt;
+        while (a >= 1) {
+            a -= 1;
+            const i = p.next; p.next = (p.next + 1) % p.n;
+            p.pos[i * 3] = x + rand(-sx, sx); p.pos[i * 3 + 1] = y; p.pos[i * 3 + 2] = z + rand(-sz, sz);
+            p.age[i] = 0;
+            init(i);
+        }
+        p.acc.set(key, a);
+    }
+    const emberInit = (i) => {
+        embers.vel[i * 3] = rand(-0.5, 0.5); embers.vel[i * 3 + 1] = rand(1.2, 2.8); embers.vel[i * 3 + 2] = rand(-0.5, 0.5);
+        embers.life[i] = rand(1.1, 2.6);
+    };
+    const smokeInit = (i) => {
+        smoke.vel[i * 3] = rand(-0.15, 0.15); smoke.vel[i * 3 + 1] = rand(0.8, 1.4); smoke.vel[i * 3 + 2] = rand(-0.15, 0.15);
+        smoke.life[i] = rand(3, 5); smoke.size[i] = rand(0.5, 0.9);
+    };
+    const _tip = new THREE.Vector3();
+    return {
+        update(dt, t) {
+            const cx = camera.position.x, cz = camera.position.z, sm = HQ ? 1 : 0.5;
+            for (let k = 0; k < BRAZIERS.length; k++) {
+                const b = BRAZIERS[k];
+                if (!b.on || Math.abs(b.x - cx) > 70 || Math.abs(b.z - cz) > 70) continue;
+                emit(embers, k, 7, dt, b.x, 1.5, b.z, 0.25, 0.25, emberInit);
+                emit(smoke, k, 2.4 * sm, dt, b.x, 2.4, b.z, 0.2, 0.2, smokeInit);
+            }
+            if (G.trenchLit && Math.abs(cz - 10) < 90) {
+                emit(embers, 'trench', 70, dt, clamp(cx, -40, 40), 0.8, 10, 45, 1.6, emberInit);
+                emit(smoke, 'trench', 22 * sm, dt, clamp(cx, -40, 40), 3, 10, 45, 1.4, smokeInit);
+            }
+            const W = WEAPONS[P.weapon];
+            if (G.mode !== 'menu' && W.group.visible && burning() && W.flames.length) {
+                W.flames[W.flames.length - 1].getWorldPosition(_tip);
+                emit(embers, "held", W.lit ? 4 : 3, dt, _tip.x, _tip.y, _tip.z, 0.05, 0.05, emberInit);
+            }
+            // Embers rise, slow, drift with the wind and wink out; smoke rises, spreads and thins.
+            const wx = -1.1, wz = 0.6;
+            for (let i = 0; i < embers.n; i++) {
+                if (embers.age[i] >= embers.life[i]) { embers.pos[i * 3 + 1] = -60; continue; }
+                embers.age[i] += dt;
+                const k = embers.age[i] / embers.life[i], v = embers.vel, p = embers.pos;
+                v[i * 3 + 1] *= 1 - 0.5 * dt;
+                p[i * 3] += (v[i * 3] + wx * k + Math.sin(t * 5 + i) * 0.6) * dt;
+                p[i * 3 + 1] += v[i * 3 + 1] * dt;
+                p[i * 3 + 2] += (v[i * 3 + 2] + wz * k + Math.cos(t * 4.3 + i * 1.7) * 0.6) * dt;
+                const b = (1 - k) * (0.6 + 0.4 * Math.sin(t * 23 + i * 3.1)) * HOT;
+                embers.col[i * 4] = b; embers.col[i * 4 + 1] = b * (0.5 - 0.25 * k); embers.col[i * 4 + 2] = b * 0.12; embers.col[i * 4 + 3] = 1;
+            }
+            for (let i = 0; i < smoke.n; i++) {
+                if (smoke.age[i] >= smoke.life[i]) { smoke.pos[i * 3 + 1] = -60; smoke.col[i * 4 + 3] = 0; continue; }
+                smoke.age[i] += dt;
+                const k = smoke.age[i] / smoke.life[i], v = smoke.vel, p = smoke.pos;
+                p[i * 3] += (v[i * 3] + wx * 0.7 * k) * dt;
+                p[i * 3 + 1] += v[i * 3 + 1] * (1 - k * 0.5) * dt;
+                p[i * 3 + 2] += (v[i * 3 + 2] + wz * 0.7 * k) * dt;
+                smoke.size[i] += dt * 0.7;
+                // Warm where the fire lights it from below, cold grey as it climbs.
+                const warm = Math.max(0, 1 - k * 2.5);
+                smoke.col[i * 4] = 0.08 + 0.22 * warm; smoke.col[i * 4 + 1] = 0.08 + 0.1 * warm; smoke.col[i * 4 + 2] = 0.09 + 0.02 * warm;
+                smoke.col[i * 4 + 3] = Math.min(1, k * 6) * (1 - k) * 0.55;
+            }
+            for (const p of [embers, smoke]) {
+                p.geo.attributes.position.needsUpdate = true;
+                p.geo.attributes.color.needsUpdate = true;
+                if (p.size) p.geo.attributes.aSize.needsUpdate = true;
+            }
         }
     };
 })();
@@ -542,11 +955,14 @@ const fire = (() => {
 // ── Snowfall, kept in a box around the camera ──
 const snow = (() => {
     const N = 1600, R = 34;
-    const pos = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { pos[i * 3] = rand(-R, R); pos[i * 3 + 1] = rand(0, 26); pos[i * 3 + 2] = rand(-R, R); }
+    const pos = new Float32Array(N * 3), size = new Float32Array(N);
+    for (let i = 0; i < N; i++) { pos[i * 3] = rand(-R, R); pos[i * 3 + 1] = rand(0, 26); pos[i * 3 + 2] = rand(-R, R); size[i] = rand(0.55, 1.45); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ size: 0.11, color: 0xdfe8f5, transparent: true, opacity: 0.85, depthWrite: false });
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    const mat = new THREE.PointsMaterial({ size: 0.15, map: dotTex, color: 0xdfe8f5, transparent: true, opacity: 0.85, depthWrite: false });
+    // Flakes vary in size, and fade as they come within a step of the eye instead of filling the screen.
+    nearFade(mat, 0.4, 2.2, true);
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
     scene.add(pts);
@@ -576,9 +992,10 @@ const horde = (() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    // The near riders carry their own flames; these points are the far horde, so they vanish close to the eye.
+    const pts = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({
         size: 1.3, map: flameTex, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false
-    }));
+    }), 10, 22));
     pts.frustumCulled = false;
     pts.visible = false;
     scene.add(pts);
@@ -621,7 +1038,16 @@ function flush(m) {
 }
 // Figure parts are instanced. Vertex colours bake in creases, belts and boots; the per-instance colour sets cloth or skin.
 const figMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-const gearMat = new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x3c444e, shininess: 45 });
+// Held gear is physically based. Its vertex colours mix metal and organic parts, so metalness comes from the colour:
+// grey (steel, iron) is metal, anything saturated (leather, oak, cloth) is not. Dark iron is lifted so it can reflect.
+const gearMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.42 });
+gearMat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        { vec3 c = vColor.rgb; float hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
+          float metal = 1.0 - smoothstep(0.14, 0.32, sat);
+          metalnessFactor *= metal;
+          diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb * 1.8, vec3(0.42, 0.44, 0.47)), metal); }`);
+};
 const W_CAP = 130, A_CAP = 150, H_CAP = 52;
 const UPPER = 0.30, THIGH = 0.43;      // limb segment lengths: shoulder to elbow, hip to knee
 const WP = {
@@ -632,7 +1058,8 @@ const WP = {
     uArm: part(MD.wight.upperArm, figMat, W_CAP * 2, true), fArm: part(MD.wight.foreArm, figMat, W_CAP * 2, true),
     thigh: part(MD.wight.thigh, figMat, W_CAP * 2, true), shin: part(MD.wight.shin, figMat, W_CAP * 2, true),
     // Boss gear: an ice blade in the right hand, and the Night King's crown of horns.
-    blade: part(MD.gear.iceBlade, new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0xffffff, shininess: 120, emissive: 0x20455e, transparent: true, opacity: 0.9 }), 8),
+    blade: part(planarUV(MD.gear.iceBlade, 6), iceMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
+        ior: 1.31, emissive: 0x1a4560, envMapIntensity: 2.2, transparent: true, opacity: 0.9 }), 8),
     crown: part(MD.gear.crown, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1c3a52 }), 2)
 };
 const AP = {
@@ -659,8 +1086,12 @@ const AP = {
     })(), new THREE.MeshLambertMaterial({ color: 0x3a2a1c }), 20),
     arrow: part(merge([cyl(0.008, 0.008, 0.8, 0, 0, 0, Math.PI / 2, 4), cyl(0.001, 0.02, 0.07, 0, 0, 0.43, Math.PI / 2, 4)]),
         new THREE.MeshLambertMaterial({ color: 0x8a7558 }), 48),
-    flame: part((() => { const g = new THREE.OctahedronGeometry(0.2); g.scale(1, 2.6, 1); g.translate(0, -1.05, 0.04); return g; })(),
-        new THREE.MeshBasicMaterial({ color: 0xff9a3c, fog: false }), 60)
+    // A burning arakh: three crossed quads of flame along the blade, added to what is behind them, so fire reads from any side.
+    flame: part((() => {
+        const qs = [];
+        for (let k = 0; k < 3; k++) { const q = new THREE.PlaneGeometry(0.42, 0.95); q.rotateY(k * Math.PI / 3); q.translate(0, -1.0, 0.18); qs.push(q); }
+        return concat(qs);
+    })(), new THREE.MeshBasicMaterial({ map: tongueTex, color: glow(0xffb070, 2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 60)
 };
 const HP = {
     body: part(MD.horse.body, figMat, H_CAP, true),
@@ -777,10 +1208,11 @@ function drawAlly(f) {
 }
 
 // ── First-person weapons (one per act) and the horse under the player ──
-const fpSteel = new THREE.MeshPhongMaterial({ color: 0xb9c2cf, specular: 0x90a0b4, shininess: 70 });
+// Steel and dragonglass reflect the environment map; under a night sky that means dark metal with bright edges.
+const fpSteel = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 1, roughness: 0.3, envMapIntensity: 1.6 });
 const fpLeather = new THREE.MeshLambertMaterial({ color: 0x3a2a1e });
 const fpWood = new THREE.MeshLambertMaterial({ color: 0x6a5038 });
-const fpGlass = new THREE.MeshPhongMaterial({ color: 0x15171d, specular: 0xa8c8ff, shininess: 140, emissive: 0x04060c });
+const fpGlass = new THREE.MeshPhysicalMaterial({ color: 0x0c0d12, roughness: 0.1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, ior: 1.5, envMapIntensity: 2.4 });
 const fpSkin = new THREE.MeshLambertMaterial({ color: 0x8a6a52 });
 const fpChar = new THREE.MeshLambertMaterial({ color: 0x1a1512 });
 /**
@@ -800,9 +1232,14 @@ function fpWeapon(key, pieces, flames, forearm = true) {
     const hand = [ball(0.06, 0, -0.02, 0.01, 1, 1.25, 1.1)];
     if (forearm) hand.push(cap(0.045, 0.4, 0.04, -0.3, 0.2, -0.72));
     g.add(new THREE.Mesh(merge(hand), fpSkin));
-    W.flames = flames.map(([x, y, z, size]) => {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false, color: 0xffb060 }));
-        s.position.set(x, y, z); s.userData.base = size; g.add(s);
+    // Small tongues along the blade, rooted at their hot base (the sprite centre) and licking upwards. Kept small and
+    // translucent: held this close to the eye, a few large additive sprites burn out to a white blob.
+    W.flames = flames.map(([x, y, z, size], i) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tongueTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false,
+            color: new THREE.Color().setHSL(0.1 - (i / Math.max(1, flames.length - 1)) * 0.03, 1, 0.82).multiplyScalar(HQ ? 1.6 : 1), opacity: 0.62 }));
+        s.center.set(0.5, 0.3);
+        // A little disorder, so the tongues do not stand along the blade like teeth.
+        s.position.set(x + rand(-0.02, 0.02), y + rand(-0.02, 0.02), z); s.userData.base = size * rand(0.75, 1.2); s.userData.y = s.position.y; g.add(s);
         return s;
     });
     g.scale.setScalar(W.scale);
@@ -813,28 +1250,30 @@ function fpWeapon(key, pieces, flames, forearm = true) {
 {
     const blade = [box(0.2, 0.04, 0.09, 0, 0.12, 0)];
     let x = 0, y = 0.14, a = 0;
+    const along = [];
     for (let i = 0; i < 7; i++) {       // a curved blade, built from short straight pieces
         const g = new THREE.BoxGeometry(0.03, 0.2, 0.085 - i * 0.006);
         g.rotateZ(a);
         g.translate(x - Math.sin(a) * 0.1, y + Math.cos(a) * 0.1, 0);
         blade.push(g);
+        along.push([x - Math.sin(a) * 0.05, y + Math.cos(a) * 0.05], [x - Math.sin(a) * 0.145, y + Math.cos(a) * 0.145]);
         x -= Math.sin(a) * 0.19; y += Math.cos(a) * 0.19; a += 0.16;
     }
     fpWeapon('arakh', [[blade, fpSteel], [[cyl(0.024, 0.026, 0.3, 0, -0.05, 0)], fpLeather]],
-        [0, 1, 2, 3, 4, 5].map((i) => { const t = i / 5; return [-t * t * 0.5, 0.25 + t, 0, 0.34 - t * 0.1]; }));
+        along.slice(1).map(([px, py], i) => [px, py, 0, 0.17 - i * 0.006]));
     fpWeapon('spear', [
         [[cyl(0.02, 0.02, 2.7, 0, 0.75, 0, 0, 7)], fpWood],
         [[cyl(0.001, 0.05, 0.36, 0, 2.28, 0, 0, 6, 0.4), cyl(0.03, 0.03, 0.08, 0, 2.08, 0, 0, 7)], fpSteel],
         [[ball(0.06, 0, 0.5, 0.01, 1, 1.25, 1.1)], fpSkin]
-    ], [[0, 2.2, 0, 0.3], [0, 2.38, 0, 0.22]], false);
+    ], [[0, 2.12, 0, 0.2], [0.01, 2.22, 0, 0.17], [-0.01, 2.32, 0, 0.14], [0, 2.42, 0, 0.11]], false);
     fpWeapon('sword', [
         [[box(0.055, 0.98, 0.014, 0, 0.62, 0), cyl(0.001, 0.028, 0.1, 0, 1.16, 0, 0, 4, 0.3), box(0.28, 0.035, 0.05, 0, 0.11, 0), ball(0.036, 0, -0.17, 0)], fpSteel],
         [[cyl(0.022, 0.024, 0.24, 0, -0.03, 0)], fpLeather]
-    ], [0, 1, 2, 3, 4].map((i) => [0, 0.3 + i * 0.2, 0, 0.3 - i * 0.03]));
+    ], [...Array(10).keys()].map((i) => [0, 0.2 + i * 0.1, 0, 0.16 - i * 0.007]));
     fpWeapon('torch', [
         [[cyl(0.026, 0.03, 0.75, 0, 0.22, 0, 0, 7)], fpWood],
         [[cyl(0.06, 0.045, 0.22, 0, 0.68, 0, 0, 8)], fpChar]
-    ], [[0, 0.8, 0, 0.55], [0.02, 0.96, 0, 0.46], [-0.02, 1.12, 0, 0.34], [0, 1.26, 0, 0.22]]);
+    ], [[0, 0.72, 0, 0.36], [0.04, 0.76, 0.03, 0.3], [-0.04, 0.76, -0.02, 0.3], [0.02, 0.86, -0.03, 0.27], [-0.02, 0.9, 0.03, 0.24], [0, 1.0, 0, 0.2], [0.01, 1.1, 0, 0.15]]);
     fpWeapon('dagger', [
         [[cyl(0.001, 0.045, 0.36, 0, 0.3, 0, 0, 5, 0.35)], fpGlass],
         [[cyl(0.02, 0.022, 0.16, 0, 0.02, 0), box(0.1, 0.02, 0.035, 0, 0.11, 0)], fpLeather]
@@ -852,7 +1291,7 @@ const debris = (() => {
     for (let i = 0; i < N; i++) pos[i * 3 + 1] = -50;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.075, color: 0xcfe2f2, transparent: true, opacity: 0.9, depthWrite: false }));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.1, map: dotTex, color: 0xcfe2f2, transparent: true, opacity: 0.9, depthWrite: false }));
     pts.frustumCulled = false;
     scene.add(pts);
     let next = 0;
@@ -1799,8 +2238,21 @@ function beginGrove() {
     say('Archers ring the weirwood. Someone presses a dragonglass dagger into your hand. Keep the dead off them.', 7);
     Sfx.setAmbience(Object.assign({ wind: 0, battle: 0, fire: 0, gallop: 0, drums: 0, crowd: 0, heart: 0 }, AMBIENCE.grove));
 }
+/** The last scene: the view steps back from the weirwood and lifts to its crown as the light comes. */
+function simDawn(dt) {
+    G.dawn = clamp((G.t - 1.5) / 6, 0, 1);
+    if (G.act === 5) {
+        const dx = P.x - GROVE.treeX, dz = P.z - GROVE.treeZ, d = Math.hypot(dx, dz) || 1, k = 1 - Math.exp(-dt * 0.9);
+        if (d < 9) { const nd = d + (9 - d) * k; P.x = GROVE.treeX + dx / d * nd; P.z = GROVE.treeZ + dz / d * nd; }
+        const turn = angTo(GROVE.treeX, GROVE.treeZ) - P.yaw;
+        P.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k * 1.5;
+        P.pitch += (0.24 - P.pitch) * k;
+        P.bobT += dt * 1.2 * (9 - Math.min(9, d));
+    }
+    if (G.t > 8.5) win();
+}
 function beginDawn(text) {
-    G.phase = 'dawn'; G.t = 0;
+    G.phase = 'dawn'; G.t = 0; G.cut = G.act === 5;
     Sfx.play('shatter'); Sfx.setAmbience({ battle: 0, drums: 0, fire: 0.3, wind: 0.4 });
     for (const w of wights) if (w.state === 'alive') w.dieAt = rand(0.1, 1.6);
     say(text, 6);
@@ -1861,7 +2313,7 @@ function sim(dt) {
     simWights(dt);
     simAllies(dt);
     simArrows(dt);
-    if (G.phase === 'dawn') { G.dawn = clamp((G.t - 1.5) / 6, 0, 1); if (G.t > 8.5) win(); }
+    if (G.phase === 'dawn') simDawn(dt);
     else [null, simAct1, simAct2, simAct3, simAct4, simAct5][G.act](dt);
 }
 
@@ -1872,7 +2324,7 @@ function updateLights(t) {
     for (const b of BRAZIERS) if (b.on) srcs.push([Math.hypot(b.x - camera.position.x, b.z - camera.position.z), b.x, 2.2, b.z, 46]);
     if (G.trenchLit) for (let i = -1; i <= 1; i++) {
         const x = Math.round(camera.position.x / 16) * 16 + i * 16;
-        srcs.push([Math.hypot(x - camera.position.x, 10 - camera.position.z), x, 2.5, 10, 90]);
+        srcs.push([Math.hypot(x - camera.position.x, 10 - camera.position.z), x, 3.2, 10, 52]);
     }
     srcs.sort((a, b) => a[0] - b[0]);
     for (let i = 0; i < fireLights.length; i++) {
@@ -1932,10 +2384,14 @@ function render(dt, t) {
         for (let i = 0; i < W.flames.length; i++) {
             const f = W.flames[i];
             f.visible = alight;
-            const sc = f.userData.base * (0.8 + 0.4 * Math.abs(Math.sin(t * 14 + i * 1.9)));
-            f.scale.set(sc, sc * 1.5, 1);
+            // Each tongue flickers and stretches upward on its own beat.
+            const lick = (t * 2.3 + i * 0.37) % 1, flick = 0.75 + 0.35 * Math.abs(Math.sin(t * 13 + i * 2.3));
+            const sc = f.userData.base * flick;
+            f.scale.set(sc * (1 - lick * 0.35), sc * (1.5 + lick * 0.9), 1);
+            f.position.y = f.userData.y + lick * f.userData.base * 0.25;
+            f.material.opacity = 0.62 * (1 - lick * lick * 0.6);
         }
-        swordLight.intensity = alight ? (W.lit ? 17 : 13) * (0.85 + 0.15 * Math.sin(t * 15)) : 0;
+        swordLight.intensity = alight ? (W.lit ? 12 : 8) * (0.85 + 0.15 * Math.sin(t * 15)) : 0;
         mount.visible = P.mounted;
         if (P.mounted) { mount.position.set(P.x, Math.sin(P.gallop * 2) * 0.07, P.z); mount.rotation.y = P.yaw; }
     }
@@ -1949,6 +2405,7 @@ function render(dt, t) {
     } else if (scene.fog.density !== 0.02) {
         scene.background.copy(NIGHT); scene.fog.color.copy(NIGHT); scene.fog.density = 0.02; hemi.intensity = 1.5; snow.mat.opacity = 0.85;
     }
+    for (const m of LM_MATS) m.lightMapIntensity = m.userData.lm * hemi.intensity / 1.5;
     snow.pts.visible = G.act !== 4 || G.mode === 'menu';
     for (const w of wights) drawWight(w);
     for (const a of allies) if (a.state !== 'gone') drawAlly(a);
@@ -1972,13 +2429,16 @@ function render(dt, t) {
     moon.target.position.set(camera.position.x, 0, camera.position.z);
     moon.position.copy(MOON_DIR).multiplyScalar(120).add(moon.target.position);
     sky.position.copy(camera.position);
-    sky.material.opacity = 1 - G.dawn;
+    sky.material.uniforms.time.value = t;
+    sky.material.uniforms.dawn.value = G.dawn;
+    scene.environment = G.dawn > 0.5 ? ENV.dawn : G.act === 4 && G.mode !== 'menu' ? ENV.halls : ENV.night;
     debris.update(dt);
     fire.update(t);
     snow.update(dt, camera.position.x, camera.position.z);
     if (horde.pts.visible) horde.update(t, G.hordeZ);
+    sparks.update(dt, t);
     updateLights(t);
-    renderer.render(scene, camera);
+    if (composer) composer.render(dt); else renderer.render(scene, camera);
     updateWay();
 }
 // ── Waypoint: a marker on screen for the door (or the enemy) the objective is about ──
@@ -2241,7 +2701,15 @@ atk.addEventListener('touchcancel', () => { input.held = false; });
 // ── Debug API (?debug=1) ──
 if (DEBUG) {
     window.__winterfell = {
-        G, P, wights, allies, progress,
+        G, P, wights, allies, progress, renderer, scene, composer, HQ,
+        /** Resolves once the sky panorama, the lightmaps and the models have loaded (or failed to). */
+        ready() { return baked; },
+        /** Which of the assets baked in tools/winterfell-blender are in use (for the e2e assets spec). */
+        assets() {
+            return { lightmapped: Object.keys(BAKED).filter((k) => !!BAKED[k].material.lightMap), sky: sky.material.uniforms.usePano.value === 1,
+                weirwood: WEIRWOOD.every((m) => !m.parent), stone: [stone.map, darkStone.map].every((t) => t.image instanceof HTMLImageElement),
+                ice: !!(iceMat && iceMat.normalMap) };
+        },
         get state() {
             return { mode: G.mode, act: G.act, phase: G.phase, t: G.t, hp: P.hp, kills: G.kills, x: P.x, z: P.z, mounted: P.mounted, weapon: P.weapon,
                 qte: G.qte ? { label: G.qte.label, go: G.qte.go } : null,
@@ -2255,10 +2723,40 @@ if (DEBUG) {
         attack() { input.attack = true; },
         god(on = true) { G.god = on; },
         bot(on = true) { G.bot = on; if (!on) { input.sy = 0; input.held = false; } },
-        spawn(x, z, o) { return spawnWight(x, z, o); }
+        spawn(x, z, o) { return spawnWight(x, z, o); },
+        /**
+         * Everything tools/winterfell-blender needs to bake lightmaps, read from the live scene: each BAKED mesh in world
+         * space (positions, normals, texture UVs, material colour), the braziers, and the lights the bake must match.
+         */
+        bakeDump() {
+            const meshes = {};
+            for (const [name, m] of Object.entries(BAKED)) {
+                m.updateMatrixWorld(true);
+                const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld);
+                const mat = m.material;
+                meshes[name] = {
+                    position: Array.from(g.attributes.position.array, (v) => +v.toFixed(4)),
+                    normal: Array.from(g.attributes.normal.array, (v) => +v.toFixed(4)),
+                    uv: Array.from(g.attributes.uv.array, (v) => +v.toFixed(5)),
+                    color: mat.color.getHexString(), emissive: !!mat.isMeshBasicMaterial,
+                    map: mat.map ? Object.keys(TX).find((k) => TX[k] === mat.map.image) || null : null
+                };
+            }
+            const c = (col) => [col.r, col.g, col.b];       // linear RGB
+            return {
+                meshes,
+                braziers: BRAZIERS.map((b) => [b.x, b.z]),
+                fire: { color: c(fireLights[0].color), intensity: 46, height: 2.2 },
+                moon: { dir: MOON_DIR.toArray(), color: c(moon.color), intensity: moon.intensity },
+                hemi: { sky: c(hemi.color), ground: c(hemi.groundColor), intensity: 1.5 },
+                fog: c(NIGHT), exposure: renderer.toneMappingExposure
+            };
+        }
     };
 }
 
 makeUnsullied();
 refreshMenu();
+const baked = Promise.all([skyReady, texturesReady, loadBaked().catch((e) => console.warn('lightmaps failed to load', e)),
+    loadWeirwood().catch((e) => console.warn('weirwood model failed to load; keeping the procedural one', e))]);
 requestAnimationFrame(frame);

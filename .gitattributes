@@ -18,3 +18,7 @@
 *.gif binary
 *.ico binary
 *.pdf binary
+*.webp binary
+*.glb binary
+*.uv1 binary
+*.py text eol=lf
