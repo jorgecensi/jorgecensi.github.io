@@ -1,4 +1,4 @@
-const CACHE_VERSION = '2611281042';
+const CACHE_VERSION = '2611281307';
 const CACHE_NAME = `winterfell-${CACHE_VERSION}`;
 const OFFLINE_URL = '/winterfell/';
 // Baked assets from tools/winterfell-blender come in pairs: the full-size file for desktops and a -lo one for phones.
