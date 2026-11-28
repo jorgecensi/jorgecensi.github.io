@@ -1,4 +1,4 @@
-const CACHE_VERSION = '2611281750';
+const CACHE_VERSION = '2611281802';
 const CACHE_NAME = `winterfell-${CACHE_VERSION}`;
 const OFFLINE_URL = '/winterfell/';
 const PRECACHE_URLS = [
@@ -9,6 +9,21 @@ const PRECACHE_URLS = [
     '/winterfell/js/textures.js',
     '/winterfell/js/models.js',
     '/winterfell/lib/three.module.min.js',
+    '/winterfell/lib/addons/libs/meshopt_decoder.module.js',
+    '/winterfell/lib/addons/loaders/GLTFLoader.js',
+    '/winterfell/lib/addons/postprocessing/EffectComposer.js',
+    '/winterfell/lib/addons/postprocessing/MaskPass.js',
+    '/winterfell/lib/addons/postprocessing/OutputPass.js',
+    '/winterfell/lib/addons/postprocessing/Pass.js',
+    '/winterfell/lib/addons/postprocessing/RenderPass.js',
+    '/winterfell/lib/addons/postprocessing/SMAAPass.js',
+    '/winterfell/lib/addons/postprocessing/ShaderPass.js',
+    '/winterfell/lib/addons/postprocessing/UnrealBloomPass.js',
+    '/winterfell/lib/addons/shaders/CopyShader.js',
+    '/winterfell/lib/addons/shaders/LuminosityHighPassShader.js',
+    '/winterfell/lib/addons/shaders/OutputShader.js',
+    '/winterfell/lib/addons/shaders/SMAAShader.js',
+    '/winterfell/lib/addons/utils/BufferGeometryUtils.js',
     '/img/winterfell-icon-192.png',
     '/img/winterfell-icon-512.png',
     '/img/favicon.ico'

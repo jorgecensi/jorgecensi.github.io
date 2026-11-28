@@ -6,6 +6,11 @@
 //   Act V   defend the weirwood, kill the White Walkers, bring down the Night King
 // Simulation runs in fixed 60 Hz steps (sim()); rendering is per animation frame.
 import * as THREE from '../lib/three.module.min.js';
+import { EffectComposer } from '../lib/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from '../lib/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../lib/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../lib/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from '../lib/addons/postprocessing/SMAAPass.js';
 import { Sfx } from './sfx.js';
 import { makeTextures } from './textures.js';
 import { buildModels } from './models.js';
@@ -69,6 +74,8 @@ const STEP = 1 / 60;
 // The fog colour. The sky shader fades to exactly this at the horizon, so fogged ground and sky meet without a seam.
 const NIGHT = new THREE.Color(0x0c121f);
 const DAWN = new THREE.Color(0xb7a08c);
+// A colour for something that gives off light: brighter than white on the high-quality path, so the bloom pass picks it up.
+const glow = (hex, k) => new THREE.Color(hex).multiplyScalar(HQ ? k : 1);
 
 // ── Progress ──
 let progress = { v: 1, act: 1, best: null, muted: false };
@@ -82,7 +89,9 @@ function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)
 const canvas = $('view');
 let renderer;
 try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // High quality renders through a composer (bloom, then SMAA), so the canvas itself needs no multisampling.
+    // Phones keep the canvas's own MSAA, which costs little on their tiled GPUs.
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !HQ, powerPreference: 'high-performance' });
 } catch (e) {
     document.querySelector('#menu .lead').textContent = 'This game needs WebGL, which this browser could not start.';
     throw e;
@@ -155,9 +164,26 @@ const ENV = (() => {
 })();
 scene.environment = ENV.night;
 
+// High quality: the scene renders to a half-float target, bright things (fire, the moon, lit windows) bloom, then the
+// output pass applies tone mapping and sRGB and SMAA smooths the edges. Bloom works on scene-linear values, so only
+// what is brighter than `threshold` before tone mapping glows.
+let composer = null, bloom = null;
+if (HQ) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.55, 0.92);
+    // Glow is soft by nature: run its blur chain at half the size the composer asks for (it halves again inside).
+    const bloomSize = bloom.setSize.bind(bloom);
+    bloom.setSize = (w, h) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+    composer.addPass(new SMAAPass(256, 256));
+}
+
 function resize() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false);
+    if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     camera.aspect = w / h;
     camera.fov = w < h ? 86 : 74;
     camera.updateProjectionMatrix();
@@ -307,15 +333,15 @@ const snowTex = tex(TX.snow, 90, 130);
 const cloudTex = tex(TX.clouds, 1, 1, true);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(290, 40, 20), new THREE.ShaderMaterial({
     uniforms: { map: { value: tex(TX.sky) }, clouds: { value: cloudTex }, fogCol: { value: scene.fog.color }, moonDir: { value: MOON_DIR },
-        time: { value: 0 }, dawn: { value: 0 } },
+        time: { value: 0 }, dawn: { value: 0 }, moonBoost: { value: HQ ? 2.2 : 0 } },
     vertexShader: `varying vec3 vDir; varying vec2 vUv;
         void main() { vUv = uv; vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D map, clouds; uniform vec3 fogCol, moonDir; uniform float time, dawn;
+    fragmentShader: `uniform sampler2D map, clouds; uniform vec3 fogCol, moonDir; uniform float time, dawn, moonBoost;
         varying vec3 vDir; varying vec2 vUv;
         void main() {
             vec3 d = normalize(vDir);
             float el = d.y, md = max(dot(d, moonDir), 0.0);
-            vec3 col = texture2D(map, vUv).rgb * (1.0 - dawn);
+            vec3 col = texture2D(map, vUv).rgb * (1.0 - dawn) * (1.0 + moonBoost * smoothstep(0.9986, 0.9991, md));
             // The cloud deck: the view ray meets a plane overhead, so clouds crowd together towards the horizon.
             vec2 p = d.xz / (max(el, 0.0) + 0.1) * 0.16 + vec2(time * 0.0035, time * 0.0012);
             float c = texture2D(clouds, p).r + (texture2D(clouds, p * 3.7 - vec2(time * 0.006, 0.0)).g - 0.5) * 0.4;
@@ -502,13 +528,13 @@ function buildWorld() {
     addMesh(merge(stoneG), stone);
     addMesh(merge(darkG), darkStone);
     addMesh(merge(roofG), new THREE.MeshLambertMaterial({ color: 0x23262d }));
-    addMesh(merge(glowG), new THREE.MeshBasicMaterial({ color: 0xffb060 }));
+    addMesh(merge(glowG), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 2.2) }));
 
     // The Great Keep's door: a pale stone porch, two oak leaves, and firelight behind them once they open.
     { const [kx, kz] = KEEP_DOOR;
       addMesh(merge([box(1, 5.8, 1.2, kx - 3.2, 2.9, kz - 0.5), box(1, 5.8, 1.2, kx + 3.2, 2.9, kz - 0.5), box(7.6, 1.1, 1.5, kx, 6.3, kz - 0.6), box(7, 0.24, 2.2, kx, 0.12, kz - 1.4)], 2.5), stone);
       pair('keep', kx, kz - 0.14, 2.7, 5.2);
-      keepGlow = addMesh(new THREE.PlaneGeometry(5.4, 5.2), new THREE.MeshBasicMaterial({ color: 0xffb060, fog: false }));
+      keepGlow = addMesh(new THREE.PlaneGeometry(5.4, 5.2), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 1.8), fog: false }));
       keepGlow.rotation.y = Math.PI; keepGlow.position.set(kx, 2.6, kz - 0.03); keepGlow.visible = false; }
     // Gate
     pair('gate', 0, WALL_Z + 0.5, GATE_HALF, 8);
@@ -580,7 +606,7 @@ function buildWorld() {
     pair('hallIn', 200, -0.12, 2.6, 4.8);
     pair('hallOut', 219.5, -81.84, 2.3, 4.6);
     setDoors('hallOut', -0.45, 0, true);     // ajar, with cold light from the godswood behind it
-    const cold = addMesh(new THREE.PlaneGeometry(4.6, 4.6), new THREE.MeshBasicMaterial({ color: 0x8fb8e8, fog: false }));
+    const cold = addMesh(new THREE.PlaneGeometry(4.6, 4.6), new THREE.MeshBasicMaterial({ color: glow(0x8fb8e8, 1.6), fog: false }));
     cold.position.set(219.5, 2.3, -81.97);
 
     // Act V: the godswood, inside the walls. Pines fill its corners and edges round a clearing, and the weirwood.
@@ -633,7 +659,7 @@ const fire = (() => {
     trenchEmitter = { x: 0, y: 0.1, z: 10, w: 88, d: 1.6, h: 3.4, n: 760, src: { on: false } };
     emitters.push(trenchEmitter);
     const total = emitters.reduce((s, e) => s + e.n, 0);
-    const pos = new Float32Array(total * 3), col = new Float32Array(total * 3);
+    const pos = new Float32Array(total * 3), col = new Float32Array(total * 3), size = new Float32Array(total);
     const em = [], ox = [], oz = [], ph = [], sp = [];
     for (const e of emitters) for (let i = 0; i < e.n; i++) {
         em.push(e); ox.push(rand(-e.w, e.w)); oz.push(rand(-e.d, e.d)); ph.push(rand()); sp.push(rand(0.6, 1.3));
@@ -641,25 +667,147 @@ const fire = (() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
     const pts = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({
-        size: 1.5, map: flameTex, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false
-    }), 0.8, 2.6));
+        size: 1.6, map: tongueTex, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false
+    }), 0.8, 2.6, true));
     pts.frustumCulled = false;
     scene.add(pts);
+    // The cores burn brighter than white on the high-quality path, which is what makes them bloom.
+    const HOT = HQ ? 1.9 : 1;
+    // Phones get no bloom, so each brazier carries a faint halo of firelight instead.
+    let halo = null;
+    if (!HQ) {
+        const hp = new Float32Array(BRAZIERS.length * 3);
+        BRAZIERS.forEach((b, i) => hp.set([b.x, 1.9, b.z], i * 3));
+        const hg = new THREE.BufferGeometry();
+        hg.setAttribute('position', new THREE.BufferAttribute(hp, 3));
+        halo = new THREE.Points(hg, nearFade(new THREE.PointsMaterial({ size: 5, map: flameTex, color: 0x7a3a14, blending: THREE.AdditiveBlending,
+            depthWrite: false, transparent: true, fog: false }), 2, 6));
+        scene.add(halo);
+    }
     return {
         update(t) {
             for (let i = 0; i < total; i++) {
                 const e = em[i];
                 if (!e.src.on) { pos[i * 3 + 1] = -60; continue; }
                 const life = (ph[i] + t * sp[i]) % 1;
-                pos[i * 3] = e.x + ox[i] + Math.sin(t * 3 + i) * 0.12;
+                pos[i * 3] = e.x + ox[i] + Math.sin(t * 3 + i) * 0.12 * (1 + life);
                 pos[i * 3 + 1] = e.y + life * e.h;
                 pos[i * 3 + 2] = e.z + oz[i];
-                const k = (1 - life) * (1 - life);
-                col[i * 3] = k; col[i * 3 + 1] = k * (0.6 - 0.35 * life); col[i * 3 + 2] = k * 0.12;
+                // Tongues narrow as they climb: big and hot at the root, small and red at the tip.
+                size[i] = 1.05 - life * 0.65;
+                const k = (1 - life) * (1 - life) * HOT;
+                // The texture is already orange: a pale root that reddens as it climbs.
+                col[i * 3] = k; col[i * 3 + 1] = k * (0.9 - 0.5 * life); col[i * 3 + 2] = k * (0.6 - 0.5 * life);
             }
             geo.attributes.position.needsUpdate = true;
             geo.attributes.color.needsUpdate = true;
+            geo.attributes.aSize.needsUpdate = true;
+        }
+    };
+})();
+
+// ── Embers and smoke over every fire near the camera: braziers, the lit trench, the player's burning weapon ──
+const smokeTex = canvasTex(64, (g, s) => {
+    // A puff made of overlapping soft blobs, so it does not read as a disc.
+    let seed = 7;
+    const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 14; i++) {
+        const a = r() * TAU, d = r() * s * 0.16, x = s / 2 + Math.cos(a) * d, y = s / 2 + Math.sin(a) * d, rad = s * (0.16 + r() * 0.16);
+        const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+        gr.addColorStop(0, 'rgba(255,255,255,.32)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    }
+});
+const sparks = (() => {
+    const pool = (n, mat, sized) => {
+        const pos = new Float32Array(n * 3).fill(-60), col = new Float32Array(n * 4), vel = new Float32Array(n * 3);
+        const life = new Float32Array(n), age = new Float32Array(n), size = sized ? new Float32Array(n) : null;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+        if (sized) geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+        const pts = new THREE.Points(geo, mat);
+        pts.frustumCulled = false;
+        scene.add(pts);
+        return { n, pos, col, vel, life, age, size, geo, next: 0, acc: new Map() };
+    };
+    const embers = pool(700, nearFade(new THREE.PointsMaterial({ size: 0.07, map: dotTex, vertexColors: true, blending: THREE.AdditiveBlending,
+        depthWrite: false, transparent: true, fog: false }), 0.9, 2.4), false);
+    const smoke = pool(HQ ? 360 : 160, nearFade(new THREE.PointsMaterial({ size: 1, map: smokeTex, vertexColors: true, depthWrite: false,
+        transparent: true }), 0.6, 3, true), true);
+    const HOT = HQ ? 2.6 : 1;      // embers brighter than white bloom on the high-quality path
+    /** Spawn `rate` per second at (x, y, z) ± spread, keyed so fractional rates add up across frames. */
+    function emit(p, key, rate, dt, x, y, z, sx, sz, init) {
+        let a = (p.acc.get(key) || 0) + rate * dt;
+        while (a >= 1) {
+            a -= 1;
+            const i = p.next; p.next = (p.next + 1) % p.n;
+            p.pos[i * 3] = x + rand(-sx, sx); p.pos[i * 3 + 1] = y; p.pos[i * 3 + 2] = z + rand(-sz, sz);
+            p.age[i] = 0;
+            init(i);
+        }
+        p.acc.set(key, a);
+    }
+    const emberInit = (i) => {
+        embers.vel[i * 3] = rand(-0.5, 0.5); embers.vel[i * 3 + 1] = rand(1.2, 2.8); embers.vel[i * 3 + 2] = rand(-0.5, 0.5);
+        embers.life[i] = rand(1.1, 2.6);
+    };
+    const smokeInit = (i) => {
+        smoke.vel[i * 3] = rand(-0.15, 0.15); smoke.vel[i * 3 + 1] = rand(0.8, 1.4); smoke.vel[i * 3 + 2] = rand(-0.15, 0.15);
+        smoke.life[i] = rand(3, 5); smoke.size[i] = rand(0.5, 0.9);
+    };
+    const _tip = new THREE.Vector3();
+    return {
+        update(dt, t) {
+            const cx = camera.position.x, cz = camera.position.z, sm = HQ ? 1 : 0.5;
+            for (let k = 0; k < BRAZIERS.length; k++) {
+                const b = BRAZIERS[k];
+                if (!b.on || Math.abs(b.x - cx) > 70 || Math.abs(b.z - cz) > 70) continue;
+                emit(embers, k, 7, dt, b.x, 1.5, b.z, 0.25, 0.25, emberInit);
+                emit(smoke, k, 2.4 * sm, dt, b.x, 2.4, b.z, 0.2, 0.2, smokeInit);
+            }
+            if (G.trenchLit && Math.abs(cz - 10) < 90) {
+                emit(embers, 'trench', 70, dt, clamp(cx, -40, 40), 0.8, 10, 45, 1.6, emberInit);
+                emit(smoke, 'trench', 22 * sm, dt, clamp(cx, -40, 40), 3, 10, 45, 1.4, smokeInit);
+            }
+            const W = WEAPONS[P.weapon];
+            if (G.mode !== 'menu' && W.group.visible && burning() && W.flames.length) {
+                W.flames[W.flames.length - 1].getWorldPosition(_tip);
+                emit(embers, "held", W.lit ? 4 : 3, dt, _tip.x, _tip.y, _tip.z, 0.05, 0.05, emberInit);
+            }
+            // Embers rise, slow, drift with the wind and wink out; smoke rises, spreads and thins.
+            const wx = -1.1, wz = 0.6;
+            for (let i = 0; i < embers.n; i++) {
+                if (embers.age[i] >= embers.life[i]) { embers.pos[i * 3 + 1] = -60; continue; }
+                embers.age[i] += dt;
+                const k = embers.age[i] / embers.life[i], v = embers.vel, p = embers.pos;
+                v[i * 3 + 1] *= 1 - 0.5 * dt;
+                p[i * 3] += (v[i * 3] + wx * k + Math.sin(t * 5 + i) * 0.6) * dt;
+                p[i * 3 + 1] += v[i * 3 + 1] * dt;
+                p[i * 3 + 2] += (v[i * 3 + 2] + wz * k + Math.cos(t * 4.3 + i * 1.7) * 0.6) * dt;
+                const b = (1 - k) * (0.6 + 0.4 * Math.sin(t * 23 + i * 3.1)) * HOT;
+                embers.col[i * 4] = b; embers.col[i * 4 + 1] = b * (0.5 - 0.25 * k); embers.col[i * 4 + 2] = b * 0.12; embers.col[i * 4 + 3] = 1;
+            }
+            for (let i = 0; i < smoke.n; i++) {
+                if (smoke.age[i] >= smoke.life[i]) { smoke.pos[i * 3 + 1] = -60; smoke.col[i * 4 + 3] = 0; continue; }
+                smoke.age[i] += dt;
+                const k = smoke.age[i] / smoke.life[i], v = smoke.vel, p = smoke.pos;
+                p[i * 3] += (v[i * 3] + wx * 0.7 * k) * dt;
+                p[i * 3 + 1] += v[i * 3 + 1] * (1 - k * 0.5) * dt;
+                p[i * 3 + 2] += (v[i * 3 + 2] + wz * 0.7 * k) * dt;
+                smoke.size[i] += dt * 0.7;
+                // Warm where the fire lights it from below, cold grey as it climbs.
+                const warm = Math.max(0, 1 - k * 2.5);
+                smoke.col[i * 4] = 0.08 + 0.22 * warm; smoke.col[i * 4 + 1] = 0.08 + 0.1 * warm; smoke.col[i * 4 + 2] = 0.09 + 0.02 * warm;
+                smoke.col[i * 4 + 3] = Math.min(1, k * 6) * (1 - k) * 0.55;
+            }
+            for (const p of [embers, smoke]) {
+                p.geo.attributes.position.needsUpdate = true;
+                p.geo.attributes.color.needsUpdate = true;
+                if (p.size) p.geo.attributes.aSize.needsUpdate = true;
+            }
         }
     };
 })();
@@ -803,7 +951,7 @@ const AP = {
         const qs = [];
         for (let k = 0; k < 3; k++) { const q = new THREE.PlaneGeometry(0.42, 0.95); q.rotateY(k * Math.PI / 3); q.translate(0, -1.0, 0.18); qs.push(q); }
         return concat(qs);
-    })(), new THREE.MeshBasicMaterial({ map: tongueTex, color: 0xffb070, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 60)
+    })(), new THREE.MeshBasicMaterial({ map: tongueTex, color: glow(0xffb070, 2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 60)
 };
 const HP = {
     body: part(MD.horse.body, figMat, H_CAP, true),
@@ -948,9 +1096,10 @@ function fpWeapon(key, pieces, flames, forearm = true) {
     // translucent: held this close to the eye, a few large additive sprites burn out to a white blob.
     W.flames = flames.map(([x, y, z, size], i) => {
         const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tongueTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false,
-            color: new THREE.Color().setHSL(0.07 - (i / Math.max(1, flames.length - 1)) * 0.03, 1, 0.5), opacity: 0.62 }));
+            color: new THREE.Color().setHSL(0.1 - (i / Math.max(1, flames.length - 1)) * 0.03, 1, 0.82).multiplyScalar(HQ ? 1.6 : 1), opacity: 0.62 }));
         s.center.set(0.5, 0.3);
-        s.position.set(x, y, z); s.userData.base = size; s.userData.y = y; g.add(s);
+        // A little disorder, so the tongues do not stand along the blade like teeth.
+        s.position.set(x + rand(-0.02, 0.02), y + rand(-0.02, 0.02), z); s.userData.base = size * rand(0.75, 1.2); s.userData.y = s.position.y; g.add(s);
         return s;
     });
     g.scale.setScalar(W.scale);
@@ -2146,8 +2295,9 @@ function render(dt, t) {
     fire.update(t);
     snow.update(dt, camera.position.x, camera.position.z);
     if (horde.pts.visible) horde.update(t, G.hordeZ);
+    sparks.update(dt, t);
     updateLights(t);
-    renderer.render(scene, camera);
+    if (composer) composer.render(dt); else renderer.render(scene, camera);
     updateWay();
 }
 // ── Waypoint: a marker on screen for the door (or the enemy) the objective is about ──
@@ -2410,7 +2560,7 @@ atk.addEventListener('touchcancel', () => { input.held = false; });
 // ── Debug API (?debug=1) ──
 if (DEBUG) {
     window.__winterfell = {
-        G, P, wights, allies, progress,
+        G, P, wights, allies, progress, renderer, scene, composer, HQ,
         get state() {
             return { mode: G.mode, act: G.act, phase: G.phase, t: G.t, hp: P.hp, kills: G.kills, x: P.x, z: P.z, mounted: P.mounted, weapon: P.weapon,
                 qte: G.qte ? { label: G.qte.label, go: G.qte.go } : null,
