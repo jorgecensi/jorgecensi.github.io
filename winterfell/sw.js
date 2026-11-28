@@ -1,4 +1,4 @@
-const CACHE_VERSION = '2611281042';
+const CACHE_VERSION = '2611282316';
 const CACHE_NAME = `winterfell-${CACHE_VERSION}`;
 const OFFLINE_URL = '/winterfell/';
 // Baked assets from tools/winterfell-blender come in pairs: the full-size file for desktops and a -lo one for phones.
@@ -45,6 +45,8 @@ const PRECACHE_URLS = [
     '/winterfell/textures/stone-normal.webp',
     '/winterfell/textures/stone.webp',
     '/winterfell/models/weirwood-lo.glb',
+    '/winterfell/models/props/props-lo.glb',
+    '/winterfell/models/props/props.glb',
     '/winterfell/models/weirwood.glb',
     '/img/winterfell-icon-192.png',
     '/img/winterfell-icon-512.png',

@@ -450,6 +450,58 @@ async function loadWeirwood() {
     for (const m of WEIRWOOD) { scene.remove(m); m.geometry.dispose(); }
 }
 /**
+ * Props downloaded from Poly Haven (CC0) and baked light in Blender (tools/winterfell-blender/make_props.py) into one
+ * file, models/props/props.glb (phones props-lo.glb): a mesh per prop, named after it, all sharing one texture atlas.
+ * The layout below places them with prop() and sets up their collision itself, so collision is the same whether or not
+ * the file loads. loadProps() then merges every placement in each 40 m cell of the map into a single mesh: one draw
+ * call per cell (and one in the shadow pass); cullProps() skips cells lost in the fog past PROP_FAR, and three.js skips
+ * those out of view. Finally it removes the stand-ins in PROP_STANDINS.
+ */
+const PROP_SPOTS = {};       // name -> [[x, y, z, ry, scale, rx, rz], ...]
+const PROP_STANDINS = [];
+const PROP_MESHES = [];
+let propsLoaded = [];
+const PROP_CELL = 40, PROP_FAR = 105; // the fog hides everything past about 100 m
+function cullProps() {
+    for (const m of PROP_MESHES) {
+        const b = m.geometry.boundingSphere;
+        m.visible = camera.position.distanceTo(b.center) - b.radius < PROP_FAR;
+    }
+}
+function prop(name, x, z, ry = 0, s = 1, y = 0, rx = 0, rz = 0) { (PROP_SPOTS[name] ||= []).push([x, y, z, ry, s, rx, rz]); }
+async function loadProps() {
+    const gltf = await new GLTFLoader().loadAsync(`models/props/props${LO}.glb`);
+    const geos = {};
+    let src = null;
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        geos[o.name] = o.geometry.clone().applyMatrix4(o.matrixWorld).toNonIndexed();
+        src = src || o.material;
+    });
+    const mat = new THREE.MeshLambertMaterial({ map: src.map });
+    if (HQ && src.normalMap) mat.normalMap = src.normalMap;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3(), sv = new THREE.Vector3();
+    const cells = new Map();
+    for (const [name, spots] of Object.entries(PROP_SPOTS)) {
+        if (!geos[name]) { console.warn('could not load prop ' + name); continue; }
+        for (const [x, y, z, ry, s, rx, rz] of spots) {
+            const k = Math.floor(x / PROP_CELL) + ',' + Math.floor(z / PROP_CELL);
+            if (!cells.has(k)) cells.set(k, []);
+            cells.get(k).push(geos[name].clone().applyMatrix4(m4.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), sv.set(s, s, s))));
+        }
+    }
+    for (const [k, list] of cells) {
+        const m = addMesh(concat(list), mat);
+        m.name = 'props ' + k;
+        m.geometry.computeBoundingSphere();
+        PROP_MESHES.push(m);
+        for (const g of list) g.dispose();
+    }
+    propsLoaded = Object.keys(geos);
+    for (const m of PROP_STANDINS) { scene.remove(m); m.geometry.dispose(); }
+}
+/**
  * Lightmaps baked in Blender (tools/winterfell-blender/bake_lightmaps.py) for the BAKED meshes: sky light with its
  * occlusion and the snow's bounce, plus, on phones, the moon with its shadows. The geometry stays game.js's own; the bake
  * ships an atlas per group, phone-sized as <group>-lo.webp, and the lightmap UVs (<group>.uv1: uint16 pairs in the order
@@ -659,12 +711,32 @@ function buildWorld() {
     // Gate
     pair('gate', 0, WALL_Z + 0.5, GATE_HALF, 8);
     gateObstacle = obstacle(-GATE_HALF, GATE_HALF, WALL_Z - 0.3, WALL_Z + 1.2, false);
-    // Yard clutter
-    addMesh(merge([
-        box(2.4, 1.2, 1.4, 30, 0.6, 62), box(1.4, 1.4, 1.4, 32.4, 0.7, 63), box(3, 1, 1.6, 44, 0.5, 108, 0, 0.1),
-        box(1.3, 1.3, 1.3, 46, 0.65, 105.6), box(2.2, 1.6, 2.2, 0, 0.8, 110), box(4, 0.3, 2, 14, 1.0, 190), box(0.3, 1, 0.3, 12.4, 0.5, 189.4), box(0.3, 1, 0.3, 15.6, 0.5, 190.6)
-    ]), wood);
+    // Yard clutter: stacked crates, barrels and buckets (props from Poly Haven, see loadProps()). The boxes stand in for
+    // the first three heaps until the models load. The smithy's workbench stays a box. Crates lie lengthwise along z
+    // unturned (crateSmall along x); a barrel is 0.92 m tall at scale 1, a crate 0.46 m.
+    PROP_STANDINS.push(addMesh(merge([box(2.4, 1.2, 1.4, 30, 0.6, 62), box(1.4, 1.4, 1.4, 32.4, 0.7, 63), box(3, 1, 1.6, 44, 0.5, 108, 0, 0.1),
+        box(1.3, 1.3, 1.3, 46, 0.65, 105.6), box(2.2, 1.6, 2.2, 0, 0.8, 110)]), wood));
+    addMesh(merge([box(4, 0.3, 2, 14, 1.0, 190), box(0.3, 1, 0.3, 12.4, 0.5, 189.4), box(0.3, 1, 0.3, 15.6, 0.5, 190.6)]), wood);
     obstacle(28.7, 33.4, 61.2, 63.8); obstacle(42.4, 46.8, 104.8, 108.9); obstacle(-1.2, 1.2, 108.8, 111.2);
+    {   const H = Math.PI / 2;
+        // By the crypts
+        prop('crate', 29.9, 62, H, 1.6); prop('crate', 29.8, 62.1, H + 0.12, 1.5, 0.74);
+        prop('barrel', 31.7, 62, 0.4, 1.1); prop('barrel', 32.6, 62.9, 1.9, 1.1); prop('barrel', 31.6, 62.95, 2.6, 1.1); prop('bucket', 33, 61.7, 0.7);
+        // Under the covered bridge
+        prop('crate', 44, 108, H + 0.1, 1.6); prop('crateSmall', 44.1, 107.95, 0.15, 1.6, 0.74); prop('crate', 43.2, 106.2, 0.05, 1.6);
+        prop('barrel', 45.7, 105.5, 0.3, 1.1); prop('barrel', 46.1, 106.4, 1.2, 1.1); prop('crateSmall', 45.7, 105.5, 0.8, 1.2, 1.01);
+        // In front of the armory, and by the guards hall, the guest house and the smithy
+        prop('barrel', -0.5, 109.5, 0.2, 1.1); prop('barrel', 0.5, 109.6, 2.2, 1.1); prop('barrel', 0, 110.5, 4.1, 1.1); prop('barrel', 0, 109.9, 1, 1, 1.01);
+        prop('bucket', -0.9, 110.95, 2);
+        prop('barrel', 38.2, 75.1, 0.5, 1.1); prop('barrel', 39.1, 75, 2.1, 1.1); prop('crateSmall', 40.6, 75.15, 0.04, 1.6);
+        obstacle(37.6, 41.4, 74.4, 75.8);
+        prop('crate', 16.2, 99, 0, 1.6); prop('crateSmall', 16.25, 99.1, H - 0.08, 1.5, 0.74); prop('bucket', 16.2, 100.4, 1.3);
+        obstacle(15.6, 16.9, 98, 100.7);
+        prop('barrel', 19.65, 119, 0.9, 1.1); prop('barrel', 19.75, 119.95, 2.9, 1.1);
+        obstacle(19.1, 20.3, 118.5, 120.5);
+        prop('barrel', 11.4, 191.3, 1.7, 1.1); prop('bucket', 16.4, 189, 0.3);
+        obstacle(10.9, 11.9, 190.8, 191.8);
+    }
 
     // Trench: a dark cut with stakes, one plank bridge in the middle.
     const pit = new THREE.MeshBasicMaterial({ color: 0x06070a });
@@ -754,6 +826,25 @@ function buildWorld() {
         bz.push(at(MD.props.deadTree, x, 0, z, rand(TAU), rand(0.8, 1.3)));
         obstacle(x - 0.35, x + 0.35, z - 0.35, z + 0.35);
     }
+    // Stumps, fallen logs and boulders with snow on them: out on the flanks among the dead trees, and round the godswood's
+    // clearing, outside the ring the player keeps to. Stumps and boulders block; a log is low enough to step over.
+    const ROCKS = ['rockA', 'rockB', 'rockC'];
+    for (let i = 0; i < 60; i++) {
+        const side = i % 2 ? 1 : -1, x = rand(46, 84) * side, z = rand(-235, -30);
+        if (z > -21 && z < -13) continue;                         // the barricades
+        if (i < 16) { const s = rand(0.9, 1.3); prop('stump', x, z, rand(TAU), s); obstacle(x - 0.6 * s, x + 0.6 * s, z - 0.6 * s, z + 0.6 * s); }
+        else if (i < 30) prop('log', x, z, rand(TAU), rand(1.4, 2));
+        else { const s = rand(0.6, 1.15); prop(ROCKS[i % 3], x, z, rand(TAU), s); obstacle(x - 1.1 * s, x + 1.1 * s, z - 1.1 * s, z + 1.1 * s); }
+    }
+    for (let i = 0, n = 0; i < 300 && n < 18; i++) {
+        const a = rand(TAU), r = GROVE.r + rand(2, 7), x = GROVE.x + Math.sin(a) * r, z = GROVE.z + Math.cos(a) * r;
+        if (x < CASTLE[0][0] + 3 || x > WOOD_WALL_X - 2 || z < WALL_Z + 4 || z > WOOD_WALL_Z - 2) continue;
+        if ((x > -66 && x < -44 && z < 56) || (x > -41 && x < -28 && z < 64)) continue;     // the glasshouse; Arya's way in
+        if (n < 9) prop(ROCKS[n % 3], x, z, rand(TAU), rand(0.9, 1.5)); else if (n < 13) prop('stump', x, z, rand(TAU), rand(1.1, 1.5)); else prop('log', x, z, rand(TAU), rand(1.6, 2.2));
+        n++;
+    }
+    // Kite shields hung down both long walls of the great hall, between the roof beams, faces to the room.
+    for (const z of [-24, -18, -12, -6]) { prop('shield', 188.14, z, Math.PI / 2, 1.15, 3.1); prop('shield', 211.86, z, -Math.PI / 2, 1.15, 3.1); }
     // The trunk is about 1.5 m round at eye height and its roots flare wider, so keep the eye well clear of the bark.
     obstacle(GROVE.treeX - 1.9, GROVE.treeX + 1.9, GROVE.treeZ - 1.9, GROVE.treeZ + 1.9);
     addMesh(merge(bz), propMat);
@@ -2438,6 +2529,7 @@ function render(dt, t) {
     if (horde.pts.visible) horde.update(t, G.hordeZ);
     sparks.update(dt, t);
     updateLights(t);
+    cullProps();
     if (composer) composer.render(dt); else renderer.render(scene, camera);
     updateWay();
 }
@@ -2708,7 +2800,8 @@ if (DEBUG) {
         assets() {
             return { lightmapped: Object.keys(BAKED).filter((k) => !!BAKED[k].material.lightMap), sky: sky.material.uniforms.usePano.value === 1,
                 weirwood: WEIRWOOD.every((m) => !m.parent), stone: [stone.map, darkStone.map].every((t) => t.image instanceof HTMLImageElement),
-                ice: !!(iceMat && iceMat.normalMap) };
+                ice: !!(iceMat && iceMat.normalMap), props: propsLoaded, propsWanted: Object.keys(PROP_SPOTS),
+                standins: PROP_STANDINS.some((m) => m.parent) };
         },
         get state() {
             return { mode: G.mode, act: G.act, phase: G.phase, t: G.t, hp: P.hp, kills: G.kills, x: P.x, z: P.z, mounted: P.mounted, weapon: P.weapon,
@@ -2758,5 +2851,6 @@ if (DEBUG) {
 makeUnsullied();
 refreshMenu();
 const baked = Promise.all([skyReady, texturesReady, loadBaked().catch((e) => console.warn('lightmaps failed to load', e)),
-    loadWeirwood().catch((e) => console.warn('weirwood model failed to load; keeping the procedural one', e))]);
+    loadWeirwood().catch((e) => console.warn('weirwood model failed to load; keeping the procedural one', e)),
+    loadProps().catch((e) => console.warn('props failed to load; keeping the stand-ins', e))]);
 requestAnimationFrame(frame);

@@ -1,7 +1,7 @@
 # Winterfell assets from Blender
 
-Headless Blender scripts (`blender -b -P`) that bake light, render the sky, bake tiling materials and model the
-weirwood for the Battle of Winterfell (`winterfell/`). Their output is committed under `winterfell/` and loaded by
+Headless Blender scripts (`blender -b -P`) that bake light, render the sky, bake tiling materials, model the
+weirwood and bake downloaded props for the Battle of Winterfell (`winterfell/`). Their output is committed under `winterfell/` and loaded by
 `winterfell/js/game.js`. The game still builds its world from its own layout constants: collision, the minimap and
 `HALL` live in game.js only, and every baked asset is an optional layer over the procedural game. If a file is missing,
 the game falls back to what it drew before.
@@ -20,6 +20,8 @@ fails on a script error):
 | sky | `blender -b --factory-startup -P render_sky.py -- build/world.json ../../winterfell/sky` | `sky/sky.webp` (4096×2048), `sky-lo.webp` |
 | materials | `blender -b --factory-startup -P bake_materials.py -- ../../winterfell/textures` | `textures/{stone,darkStone}{,-lo,-normal}.webp`, `ice-normal{,-lo}.webp` |
 | weirwood | `blender -b --factory-startup -P make_weirwood.py -- ../../winterfell/models` | `models/weirwood{,-lo}.glb` |
+| fetch props | `node fetch_polyhaven.js` (Node 18+) | `build/polyhaven/<id>/` (git-ignored) |
+| props | `blender -b --factory-startup -P make_props.py -- build/polyhaven ../../winterfell/models/props` | `models/props/props{,-lo}.glb` |
 
 Every file has a desktop version and a phone version (`-lo`, half the size, decimated for the model). game.js picks
 by quality (`LO` suffix). The service worker precaches both, and skips the desktop files at install on phones. New or
@@ -95,8 +97,43 @@ leaf cards (phones 300) using a generated atlas of red five-lobed leaves. game.j
 GLTFLoader, turns its materials into Lambert ones like the rest of the world, and removes the procedural stand-in. The
 collision box (±1.9 m) and `GROVE` are unchanged.
 
+## Props (`fetch_polyhaven.js`, `make_props.py`)
+
+`props.json` lists the props: each names a [Poly Haven](https://polyhaven.com) model (all CC0), optionally a `part`
+pattern to keep only some of its objects (one barrel out of a group, three rocks out of a set), triangle budgets for
+desktop and phones, and how much snow settles on it. `fetch_polyhaven.js` downloads the 1k glTF of each with its
+textures into `build/polyhaven/<id>/`, checks every file against the MD5 the Poly Haven API publishes, and writes a
+`source.json` with the name, authors and licence. Downloaded files are data: the script only writes inside each
+asset's folder.
+
+`make_props.py` imports each source, decimates a copy to the budget and bakes the source onto it (colour with snow on
+upward faces, times ambient occlusion, and tangent normals) into one 512 px tile of a shared atlas (4 tiles across).
+Sources with a single material keep their own UVs, rescaled to fill the tile; the others are unwrapped again. It
+writes one file with a mesh per prop, named after it: `props.glb` (about 1.6 MB, 2048-wide atlas plus normal map)
+and `props-lo.glb` (about 380 KB, decimated further, half-size atlas, no normal map). About 40 s on the CPU.
+
+game.js places props with `prop(name, x, z, ry, scale, y)` in its layout and sets up their collision itself, so the
+layout and collision stay in game.js. `loadProps()` merges every placement in each 40 m cell into one mesh (one draw
+call per cell), skips cells past the fog, and removes the boxes that stood in for the crates and barrels. To add a
+prop: add it to `props.json`, run both scripts, then call `prop()` where it goes.
+
+| prop | Poly Haven model | by |
+|---|---|---|
+| barrel | Wooden Barrels 01 (one barrel) | James Ray Cock |
+| crate | Wooden Crate 02 | James Ray Cock, Jurita Burger |
+| crateSmall | Wooden Crate 01 | James Ray Cock |
+| bucket | Wooden Bucket 01 | James Ray Cock |
+| shield | Kite Shield | Ulan Cabanilla |
+| stump | Tree Stump 01 | Rob Tuytel |
+| log | Dead Tree Trunk | Rob Tuytel |
+| rockA, rockB, rockC | Rock Moss Set 01 (three of its rocks) | Kless Gyzen |
+
+All CC0, so no credit is required; it is given here anyway.
+
 ## Not done
 
 - No mesh compression. `gltfpack` (meshopt) could not be installed in the session that built this, so the .glb files
   are plain (geometry plus WebP textures, `EXT_texture_webp`), and the unused meshopt decoder was not vendored.
-- The braziers, banners and other props are still game.js's procedural models. Only the weirwood was remodelled.
+- The braziers, banners, tables and figures are still game.js's procedural models. The weirwood was remodelled, and the
+  crates, barrels, shields, stumps, logs and rocks come from Poly Haven. Poly Haven's pines were too heavy for the
+  forest (hundreds of thousands of triangles each), so the trees stay procedural.

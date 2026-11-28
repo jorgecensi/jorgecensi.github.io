@@ -1,5 +1,5 @@
 // Assets baked in Blender (tools/winterfell-blender): on both quality paths the lightmaps, the sky panorama, the
-// modelled weirwood and the baked stone load and are used, no lightmap is stale against game.js's geometry, and every
+// modelled weirwood, the baked stone and the props load and are used, no lightmap is stale against game.js's geometry, and every
 // baked file is in the service worker's precache list.
 const fs = require('fs');
 const path = require('path');
@@ -11,10 +11,10 @@ const BAKED_DIRS = ['sky', 'lightmaps', 'textures', 'models'];
 run('assets', async ({ page }) => {
   // Every baked file is precached (sw.js filters the desktop-sized ones out on phones at install time).
   const sw = fs.readFileSync(path.join(WF, 'sw.js'), 'utf8');
+  const files = (d) => fs.readdirSync(path.join(WF, d), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : [`${d}/${e.name}`]));
   for (const d of BAKED_DIRS) {
-    for (const f of fs.readdirSync(path.join(WF, d))) {
-      assert(sw.includes(`'/winterfell/${d}/${f}'`), `winterfell/${d}/${f} is not in PRECACHE_URLS in sw.js`);
-    }
+    for (const f of files(d)) assert(sw.includes(`'/winterfell/${f}'`), `winterfell/${f} is not in PRECACHE_URLS in sw.js`);
   }
 
   const warnings = [];
@@ -33,6 +33,8 @@ run('assets', async ({ page }) => {
     assert(a.weirwood, `${q}: the modelled weirwood did not replace the procedural one`);
     assert(a.stone, `${q}: the baked stone textures are not in use`);
     assert(a.ice, `${q}: the ice blade has no normal map`);
+    const missing = a.propsWanted.filter((p) => !a.props.includes(p));
+    assert(missing.length === 0 && !a.standins, `${q}: props not drawn: ${missing.join(', ') || 'stand-ins still up'}`);
     const bad = warnings.filter((w) => /stale|failed|could not load|no lightmaps/i.test(w));
     assert(bad.length === 0, `${q}: asset warnings:\n  ` + bad.join('\n  '));
   }

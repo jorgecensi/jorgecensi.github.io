@@ -1,0 +1,15 @@
+{
+  "about": "Props downloaded from Poly Haven (https://polyhaven.com, CC0) by fetch_polyhaven.js and baked into one atlas by make_props.py. tris: desktop triangle budget; trisLo: phones. snow: how much snow settles on upward faces (0 none, 1 thick). part: keep only the source objects whose names match this pattern.",
+  "props": {
+    "barrel": { "id": "wooden_barrels_01", "part": "barrel01$", "tris": 1400, "trisLo": 500, "snow": 0.45 },
+    "crate": { "id": "wooden_crate_02", "tris": 1200, "trisLo": 400, "snow": 0.45 },
+    "crateSmall": { "id": "wooden_crate_01", "tris": 1000, "trisLo": 300, "snow": 0.45 },
+    "bucket": { "id": "wooden_bucket_01", "tris": 900, "trisLo": 300, "snow": 0.3 },
+    "shield": { "id": "kite_shield", "tris": 1200, "trisLo": 400, "snow": 0 },
+    "stump": { "id": "tree_stump_01", "tris": 2400, "trisLo": 800, "snow": 0.6 },
+    "log": { "id": "dead_tree_trunk", "tris": 2000, "trisLo": 700, "snow": 0.6 },
+    "rockA": { "id": "rock_moss_set_01", "part": "rock01$", "tris": 1400, "trisLo": 500, "snow": 0.75 },
+    "rockB": { "id": "rock_moss_set_01", "part": "rock04$", "tris": 1400, "trisLo": 500, "snow": 0.75 },
+    "rockC": { "id": "rock_moss_set_01", "part": "rock06$", "tris": 1200, "trisLo": 400, "snow": 0.75 }
+  }
+}
