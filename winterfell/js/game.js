@@ -1176,7 +1176,7 @@ const AP = {
         return merge(segs);
     })(), new THREE.MeshLambertMaterial({ color: 0x3a2a1c }), 20),
     arrow: part(merge([cyl(0.008, 0.008, 0.8, 0, 0, 0, Math.PI / 2, 4), cyl(0.001, 0.02, 0.07, 0, 0, 0.43, Math.PI / 2, 4)]),
-        new THREE.MeshLambertMaterial({ color: 0x8a7558 }), 48),
+        new THREE.MeshLambertMaterial({ color: 0x8a7558 }), 80),
     // A burning arakh: three crossed quads of flame along the blade, added to what is behind them, so fire reads from any side.
     flame: part((() => {
         const qs = [];
@@ -1309,18 +1309,20 @@ const fpChar = new THREE.MeshLambertMaterial({ color: 0x1a1512 });
 /**
  * reach/minCos/max: how far, how wide and how many a blow hits. swing/hitAt/cd: timing in seconds.
  * anim: how it moves on screen. burns: a brazier can light it (+1 damage, +1 target). lit: always burning.
+ * ranged: a press looses an arrow (loose(), shots) instead of a blow; speed is its launch speed in m/s.
  */
 const WEAPONS = {
     arakh: { name: 'Arakh', reach: 2.7, minCos: 0.3, max: 2, dmg: 1, cd: 0.44, swing: 0.32, hitAt: 0.12, anim: 'slash', burns: true, scale: 0.62 },
     spear: { name: 'Spear', reach: 3.5, minCos: 0.8, max: 2, dmg: 2, cd: 0.55, swing: 0.3, hitAt: 0.13, anim: 'thrust', burns: true, scale: 0.6 },
     sword: { name: 'Longsword', reach: 2.9, minCos: 0.15, max: 3, dmg: 1, cd: 0.52, swing: 0.36, hitAt: 0.15, anim: 'slash', burns: true, scale: 0.62 },
     torch: { name: 'Torch', reach: 2.5, minCos: 0.3, max: 2, dmg: 2, cd: 0.46, swing: 0.32, hitAt: 0.12, anim: 'slash', lit: true, scale: 0.62 },
-    dagger: { name: 'Dragonglass', reach: 2.3, minCos: 0.45, max: 1, dmg: 2, cd: 0.28, swing: 0.2, hitAt: 0.08, anim: 'stab', scale: 0.8 }
+    dagger: { name: 'Dragonglass', reach: 2.3, minCos: 0.45, max: 1, dmg: 2, cd: 0.28, swing: 0.2, hitAt: 0.08, anim: 'stab', scale: 0.8 },
+    bow: { name: 'Bow', dmg: 2, cd: 0.5, swing: 0.5, hitAt: 0.01, anim: 'draw', ranged: true, speed: 55, scale: 0.9 }
 };
 function fpWeapon(key, pieces, flames, forearm = true) {
     const W = WEAPONS[key], g = new THREE.Group();
     for (const [geos, mat] of pieces) g.add(new THREE.Mesh(merge(geos), mat));
-    const hand = [ball(0.06, 0, -0.02, 0.01, 1, 1.25, 1.1)];
+    const hand = [key === 'bow' ? ball(0.036, 0.012, -0.005, 0.012, 1.15, 1.7, 1.2) : ball(0.06, 0, -0.02, 0.01, 1, 1.25, 1.1)];
     if (forearm) hand.push(cap(0.045, 0.4, 0.04, -0.3, 0.2, -0.72));
     g.add(new THREE.Mesh(merge(hand), fpSkin));
     // Small tongues along the blade, rooted at their hot base (the sprite centre) and licking upwards. Kept small and
@@ -1370,6 +1372,60 @@ function fpWeapon(key, pieces, flames, forearm = true) {
         [[cyl(0.02, 0.022, 0.16, 0, 0.02, 0), box(0.1, 0.02, 0.035, 0, 0.11, 0)], fpLeather]
     ], []);
 }
+/**
+ * The bow, held upright in the left hand at the group's origin. Its limbs curve back towards the archer (+z) to tips at
+ * BOW_TIP; the string runs from tip to tip through the nock, which render() moves with the draw. The nocked arrow and
+ * the right hand ride on the nock.
+ */
+const BOW_TIP = [0.58, 0.15], BOW_NOCK = [0.03, 0.025], BOW_DRAW = 0.3;      // [tip height, tip z], [arrow x, arrow y], draw length
+const fpArrowWood = new THREE.MeshLambertMaterial({ color: 0x8a7558 });
+const fpFletch = new THREE.MeshLambertMaterial({ color: 0x2b2826, side: THREE.DoubleSide });
+function capAlong(r, len, from, dir) {      // a capsule from a point along a direction
+    const g = new THREE.CapsuleGeometry(r, len, 2, 7), d = new THREE.Vector3(...dir).normalize();
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d));
+    g.translate(from[0] + d.x * len / 2, from[1] + d.y * len / 2, from[2] + d.z * len / 2);
+    return g;
+}
+function fpBow() {
+    const [H, TZ] = BOW_TIP, limbs = [], N = 14;
+    const pt = (i) => { const y = -H + 2 * H * i / N, k = Math.abs(y) / H; return [y, TZ * (k * k * 0.75 + k ** 6 * 0.25)]; };
+    for (let i = 0; i < N; i++) {
+        const [y0, z0] = pt(i), [y1, z1] = pt(i + 1), k = Math.abs((y0 + y1) / 2) / H;
+        // Thick and flat at the grip, thinning to the tips. rotateX(a) turns +y towards +z by a.
+        limbs.push(cyl(lerp(0.017, 0.007, k), lerp(0.017, 0.007, k), Math.hypot(y1 - y0, z1 - z0) + 0.004, 0, (y0 + y1) / 2, (z0 + z1) / 2, Math.atan2(z1 - z0, y1 - y0), 6, 0.6));
+    }
+    fpWeapon('bow', [
+        [limbs, fpWood],
+        [[cyl(0.022, 0.022, 0.13, 0, 0, 0, 0, 7, 0.8)], fpLeather]
+    ], [], false);
+    const W = WEAPONS.bow, g = W.group;
+    // The nocked arrow, nock at the origin, pointing -z, with a dragonglass head and three vanes.
+    const arrow = new THREE.Group(), vanes = [];
+    arrow.add(new THREE.Mesh(cyl(0.005, 0.005, 0.76, 0, 0, -0.38, Math.PI / 2, 5), fpArrowWood));
+    arrow.add(new THREE.Mesh(cyl(0.001, 0.014, 0.065, 0, 0, -0.79, -Math.PI / 2, 5), fpGlass));
+    for (let i = 0; i < 3; i++) { const a = i * TAU / 3 + 0.5; vanes.push(box(0.002, 0.016, 0.1, -Math.sin(a) * 0.01, Math.cos(a) * 0.01, -0.085, 0, a)); }
+    arrow.add(new THREE.Mesh(merge(vanes), fpFletch));
+    g.add(arrow);
+    // The drawing hand: two fingers on the string either side of the nock, the knuckles behind.
+    const hand = new THREE.Mesh(merge([ball(0.02, 0.014, -0.004, 0.04, 1.1, 1.35, 1.25), capAlong(0.008, 0.03, [0.004, 0.012, 0.006], [0.35, 0.1, 1]), capAlong(0.008, 0.03, [0.004, -0.012, 0.006], [0.35, -0.1, 1])]), fpSkin);
+    g.add(hand);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    const string = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xd6cfc0 }));
+    string.frustumCulled = false;
+    g.add(string);
+    Object.assign(WEAPONS.bow, { arrow, hand, string });
+}
+/** Pose the bow: draw 0 (string straight) to 1 (full); the hand sits at handZ; the arrow shows when nocked. */
+function poseBow(draw, handZ, nocked) {
+    const W = WEAPONS.bow, [H, TZ] = BOW_TIP, nz = TZ + draw * BOW_DRAW, p = W.string.geometry.attributes.position;
+    p.setXYZ(0, 0, H, TZ); p.setXYZ(1, BOW_NOCK[0], BOW_NOCK[1], nz); p.setXYZ(2, 0, -H, TZ);
+    p.needsUpdate = true;
+    W.arrow.visible = nocked;
+    W.arrow.position.set(BOW_NOCK[0], BOW_NOCK[1], nz);
+    W.hand.position.set(BOW_NOCK[0], BOW_NOCK[1], handZ);
+}
+fpBow();
 function equip(key) {
     P.weapon = key;
     if (!WEAPONS[key].burns) P.flame = 0;
@@ -1641,6 +1697,56 @@ function strike() {
     }
     if (hits.length) { el.cross.classList.add('hit'); crossTimer = 0.12; P.shake = Math.min(1, P.shake + 0.15); hitStop = 0.045; }
 }
+// The player's arrows: real projectiles, hit-tested along each step's path against the wights' bodies. A shot within a
+// few degrees of a wight is steered onto its chest (with the drop allowed for), so a touch screen can aim too.
+const shots = [], SHOT_G = 6, EYE = 1.62, _dir = new THREE.Vector3();
+function loose() {
+    const W = WEAPONS[P.weapon], v = W.speed, cp = Math.cos(P.pitch);
+    let dx = -Math.sin(P.yaw) * cp, dy = Math.sin(P.pitch), dz = -Math.cos(P.yaw) * cp;
+    let best = null, bc = Math.cos(0.1);
+    for (const w of wights) {
+        if (w.state !== 'alive' || w.y > 2.5) continue;
+        const tx = w.x - P.x, ty = w.y + 1.25 * w.scale - EYE, tz = w.z - P.z, d = Math.hypot(tx, ty, tz);
+        if (d < 0.4 || d > 45) continue;
+        const c = (tx * dx + ty * dy + tz * dz) / d;
+        if (c > bc) { bc = c; best = [tx / d, ty / d + 0.5 * SHOT_G * d / (v * v), tz / d]; }
+    }
+    if (best) { const n = Math.hypot(...best); [dx, dy, dz] = best.map((c) => c / n); }
+    if (shots.length >= 30) shots.shift();
+    shots.push({ x: P.x, y: EYE - 0.05, z: P.z, vx: dx * v, vy: dy * v, vz: dz * v, t: 0, stuck: 0 });
+}
+function simShots(dt) {
+    for (let i = shots.length - 1; i >= 0; i--) {
+        const s = shots[i];
+        s.t += dt;
+        if (s.stuck) { if (s.t > s.stuck) shots.splice(i, 1); continue; }
+        const x1 = s.x + s.vx * dt, y1 = s.y + s.vy * dt - SHOT_G * dt * dt / 2, z1 = s.z + s.vz * dt;
+        const sx = x1 - s.x, sz = z1 - s.z, l2 = sx * sx + sz * sz || 1e-9;
+        let hit = null, hu = 2;
+        for (const w of wights) {
+            if (w.state !== 'alive') continue;
+            const u = Math.min(1, ((w.x - s.x) * sx + (w.z - s.z) * sz) / l2);
+            if (u < 0 || u >= hu) continue;      // behind this step's start: the last step tested it
+            const r = 0.42 * w.scale, ex = s.x + sx * u - w.x, ez = s.z + sz * u - w.z;
+            if (ex * ex + ez * ez > r * r) continue;
+            const y = lerp(s.y, y1, u) - w.y;
+            if (y < 0 || y > 1.95 * w.scale) continue;
+            hit = w; hu = u;
+        }
+        if (hit) {
+            damageWight(hit, WEAPONS.bow.dmg, true);
+            if (!hit.heavy) nudge(hit, s.vx / WEAPONS.bow.speed * 0.35, s.vz / WEAPONS.bow.speed * 0.35);
+            el.cross.classList.add('hit'); crossTimer = 0.12;
+            shots.splice(i, 1);
+            continue;
+        }
+        s.x = x1; s.y = y1; s.z = z1; s.vy -= SHOT_G * dt;
+        // Into the snow, or the weirwood's trunk: it stays there a while.
+        const tree = G.act === 5 && Math.hypot(s.x - GROVE.treeX, s.z - GROVE.treeZ) < 1.25 && s.y < 7;
+        if (s.y < 0.03 || tree) { s.y = Math.max(s.y, 0.03); s.stuck = s.t + 4; }
+        else if (s.t > 2.5) shots.splice(i, 1);
+    }
+}
 function nudge(o, dx, dz) {
     if (G.act === 4) hallMove(o, o.x + dx, o.z + dz, 0.3); else { o.x += dx; o.z += dz; }
 }
@@ -1713,7 +1819,7 @@ function simPlayer(dt) {
     if (P.swingT > 0) {
         P.swingT -= dt;
         const W = WEAPONS[P.weapon];
-        if (P.hitPending && P.swingT <= W.swing - W.hitAt) { P.hitPending = false; strike(); }
+        if (P.hitPending && P.swingT <= W.swing - W.hitAt) { P.hitPending = false; if (W.ranged) loose(); else strike(); }
     }
     // Slow recovery when left alone for a while
     if (G.clock - P.lastHurt > 6 && P.hp < 100) P.hp = Math.min(100, P.hp + 5 * dt);
@@ -2244,7 +2350,7 @@ function beginFallen() {
     if (G.phase === 'fallen') return;
     G.phase = 'fallen'; G.t = 0; G.cut = true; G.still = true; G.qte = null;
     P.hp = 1; P.vign = 1; P.shake = 1; P.pitch = 0.12; P.swingT = 0;
-    input.attack = false; input.held = false; arrows.length = 0;
+    input.attack = false; input.held = false; arrows.length = 0; shots.length = 0;
     Sfx.play('hurt'); Sfx.play('thud');
     Sfx.setAmbience({ battle: 0, drums: 0.4, wind: 0.9, heart: 1 });
     objective('');
@@ -2325,8 +2431,8 @@ function beginGrove() {
     fadeIn();
     card('Act V', 'The Godswood');
     objective('Defend the weirwood', true);
-    equip('dagger');
-    say('Archers ring the weirwood. Someone presses a dragonglass dagger into your hand. Keep the dead off them.', 7);
+    equip('bow'); shots.length = 0;
+    say('Archers ring the weirwood. Someone presses a bow into your hands, and a quiver of dragonglass arrows. Keep the dead off them.', 7);
     Sfx.setAmbience(Object.assign({ wind: 0, battle: 0, fire: 0, gallop: 0, drums: 0, crowd: 0, heart: 0 }, AMBIENCE.grove));
 }
 /** The last scene: the view steps back from the weirwood and lifts to its crown as the light comes. */
@@ -2370,7 +2476,8 @@ function pilot() {
             P.yaw = Math.atan2(-(h.x - P.x), -(h.z - P.z)); input.sy = -1; input.held = true; return;
         }
     }
-    const w = nearestWight(P.x, P.z, P.mounted ? 4 : 5);
+    const ranged = !P.mounted && WEAPONS[P.weapon].ranged;
+    const w = nearestWight(P.x, P.z, P.mounted ? 4 : ranged ? 22 : 5);
     let tx = P.x, tz = P.z - 10, move = 1;
     if (G.act === 1) {
         if (G.phase === 'retreat' || G.phase === 'afoot') { tx = 0; tz = Z_LINE; }
@@ -2390,7 +2497,7 @@ function pilot() {
         move = Math.hypot(P.x - tx, P.z - tz) > 3 ? 1 : 0;
     }
     const fleeing = G.phase === 'retreat' || G.phase === 'afoot' || G.phase === 'fallback' || (G.act === 3 && G.flags.keep);
-    if (w && !fleeing && !P.mounted) { tx = w.x; tz = w.z; move = Math.hypot(w.x - P.x, w.z - P.z) > 1.9 ? 1 : 0; }
+    if (w && !fleeing && !P.mounted) { tx = w.x; tz = w.z; move = !ranged && Math.hypot(w.x - P.x, w.z - P.z) > 1.9 ? 1 : 0; }
     P.yaw = Math.atan2(-(tx - P.x), -(tz - P.z));
     input.sy = move; input.held = !!w;
 }
@@ -2404,6 +2511,7 @@ function sim(dt) {
     simWights(dt);
     simAllies(dt);
     simArrows(dt);
+    simShots(dt);
     if (G.phase === 'dawn') simDawn(dt);
     else [null, simAct1, simAct2, simAct3, simAct4, simAct5][G.act](dt);
 }
@@ -2451,7 +2559,16 @@ function render(dt, t) {
         wg.visible = G.mode !== 'dead' && G.phase !== 'fallen';
         const s = P.swingT > 0 ? 1 - P.swingT / W.swing : -1;
         const idle = Math.sin(t * 1.7) * 0.012 + (P.mounted ? 0 : Math.sin(P.bobT * 1.5) * 0.012);
-        if (W.anim === 'thrust') {
+        if (W.anim === 'draw') {
+            // Held at full draw. A press lets go at once: the string snaps forward and the bow kicks, then the hand
+            // fetches the next arrow, nocks it and draws again before the cooldown ends.
+            const k = s >= 0 ? s : 1, snap = clamp(k / 0.1, 0, 1), fetch = clamp((k - 0.12) / 0.26, 0, 1);
+            const pull = clamp((k - 0.45) / 0.5, 0, 1), draw = k < 0.45 ? 0 : 1 - (1 - pull) * (1 - pull);
+            const fullZ = BOW_TIP[1] + BOW_DRAW, kick = s >= 0 ? Math.sin(snap * Math.PI) * (1 - fetch) : 0;
+            poseBow(k < 0.1 ? 1 - snap : draw, k < 0.12 ? fullZ : k < 0.38 ? lerp(fullZ, BOW_TIP[1], fetch) : BOW_TIP[1] + draw * BOW_DRAW, k >= 0.38);
+            wg.position.set(-0.17, -0.11 + idle - kick * 0.02, -0.7 + kick * 0.03);
+            wg.rotation.set(0.02 + kick * 0.06, -0.32, -0.22);
+        } else if (W.anim === 'thrust') {
             const e = s >= 0 ? Math.sin(s * Math.PI) : 0;
             wg.position.set(lerp(0.3, 0.16, e), -0.4 + idle + e * 0.05, lerp(-0.3, -1.0, e));
             wg.rotation.set(-1.44, 0.05, 0.04);
@@ -2505,6 +2622,15 @@ function render(dt, t) {
         if (_p.lengthSq() < 1e-8) continue;
         _q.setFromUnitVectors(_zAxis, _p.normalize());
         _p.set(a.x, a.y, a.z); _s.set(1, 1, 1);
+        _root.compose(_p, _q, _s);
+        put(AP.arrow, _root);
+    }
+    for (const a of shots) {
+        // Drawn back from the tip along the flight; a stuck arrow has its head buried.
+        _dir.set(a.vx, a.vy, a.vz).normalize();
+        _q.setFromUnitVectors(_zAxis, _dir);
+        _p.set(a.x, a.y, a.z).addScaledVector(_dir, a.stuck ? -0.25 : -0.4);
+        _s.set(1, 1, 1);
         _root.compose(_p, _q, _s);
         put(AP.arrow, _root);
     }
