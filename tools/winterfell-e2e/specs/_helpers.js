@@ -16,7 +16,10 @@ const IGNORE = [/Service Worker registration blocked by Playwright/i, /GL Driver
 
 async function launch() {
   // SwiftShader gives headless Chromium a (software) WebGL context; without it three.js cannot start.
-  const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  // On Windows, --use-gl=swiftshader fails to validate the shadow-depth shaders (a flat canvas and shader errors);
+  // SwiftShader through ANGLE works there.
+  const gl = process.platform === 'win32' ? '--use-angle=swiftshader' : '--use-gl=swiftshader';
+  const browser = await chromium.launch({ args: [gl, '--enable-unsafe-swiftshader'] });
   // Service workers are blocked: a first-install claim() could reload the page mid-spec.
   // A small 1x viewport keeps software rendering cheap.
   const ctx = await browser.newContext({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1, serviceWorkers: 'block' });

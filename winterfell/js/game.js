@@ -66,7 +66,8 @@ function hallSeg(x, z) {
 }
 const STEP = 1 / 60;
 
-const NIGHT = new THREE.Color(0x070b16);
+// The fog colour. The sky shader fades to exactly this at the horizon, so fogged ground and sky meet without a seam.
+const NIGHT = new THREE.Color(0x0c121f);
 const DAWN = new THREE.Color(0xb7a08c);
 
 // ── Progress ──
@@ -81,7 +82,7 @@ function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)
 const canvas = $('view');
 let renderer;
 try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 } catch (e) {
     document.querySelector('#menu .lead').textContent = 'This game needs WebGL, which this browser could not start.';
     throw e;
@@ -121,6 +122,38 @@ for (let i = 0; i < 4; i++) {
     scene.add(l);
     fireLights.push(l);
 }
+// Environment maps for the physically based materials (steel, ice, dragonglass), made at load: a gradient sphere with
+// a few bright patches (the moon, fires) blurred by PMREM. Lambert materials ignore scene.environment.
+const ENV = (() => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const make = (top, hor, gnd, spots) => {
+        const s = new THREE.Scene();
+        s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+            side: THREE.BackSide,
+            uniforms: { top: { value: new THREE.Color(top) }, hor: { value: new THREE.Color(hor) }, gnd: { value: new THREE.Color(gnd) } },
+            vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: `uniform vec3 top, hor, gnd; varying vec3 vP;
+                void main() { float y = normalize(vP).y; gl_FragColor = vec4(y > 0.0 ? mix(hor, top, pow(y, 0.45)) : mix(hor, gnd, pow(-y, 0.3)), 1.0); }`
+        })));
+        for (const [x, y, z, r, R, G, B] of spots) {
+            const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(R, G, B) }));
+            m.position.set(x, y, z).normalize().multiplyScalar(8);
+            s.add(m);
+        }
+        const t = pmrem.fromScene(s, 0.03).texture;
+        s.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+        return t;
+    };
+    const m = MOON_DIR;
+    const out = {
+        night: make(0x10182a, 0x2a3348, 0x5a6378, [[m.x, m.y, m.z, 0.5, 6, 6.4, 7.2], [-0.8, 0.05, -0.6, 0.9, 2.4, 1.1, 0.35], [0.7, 0.04, -0.7, 0.7, 2, 0.9, 0.3], [0, 0.03, 1, 1.4, 1.2, 0.55, 0.2]]),
+        halls: make(0x1a120c, 0x3a2618, 0x221812, [[1, 0.25, 0.2, 0.9, 5, 2.4, 0.8], [-1, 0.25, -0.3, 0.9, 5, 2.4, 0.8], [0.2, 0.3, -1, 0.8, 4, 1.9, 0.6], [-0.3, 0.2, 1, 0.8, 4, 1.9, 0.6]]),
+        dawn: make(0x8aa4c8, 0xd8c0a8, 0x9a9a9c, [[0.3, 0.12, -1, 1.2, 9, 7, 5]])
+    };
+    pmrem.dispose();
+    return out;
+})();
+scene.environment = ENV.night;
 
 function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -154,18 +187,42 @@ function merge(list, tile = 4) {
         if (g.attributes.color) col.set(g.attributes.color.array, o * 3);
         o += g.attributes.position.count;
     }
-    for (let i = 0; i < n; i++) {
-        const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-        const ax = Math.abs(nor[i * 3]), ay = Math.abs(nor[i * 3 + 1]), az = Math.abs(nor[i * 3 + 2]);
-        if (ay >= ax && ay >= az) { uv[i * 2] = x / tile; uv[i * 2 + 1] = z / tile; }
-        else if (ax >= az) { uv[i * 2] = z / tile; uv[i * 2 + 1] = y / tile; }
-        else { uv[i * 2] = x / tile; uv[i * 2 + 1] = y / tile; }
+    // Upward faces take x and z. Side faces take height for v and, for u, the distance along the face's own horizontal
+    // direction (from the triangle's flat normal), so angled walls and round towers are not stretched.
+    for (let t = 0; t < n; t += 3) {
+        const a = t * 3, b = a + 3, c = a + 6;
+        const e1x = pos[b] - pos[a], e1y = pos[b + 1] - pos[a + 1], e1z = pos[b + 2] - pos[a + 2];
+        const e2x = pos[c] - pos[a], e2y = pos[c + 1] - pos[a + 1], e2z = pos[c + 2] - pos[a + 2];
+        let fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+        if (fx * fx + fy * fy + fz * fz < 1e-12) { fx = nor[a]; fy = nor[a + 1]; fz = nor[a + 2]; }
+        const ay = Math.abs(fy), h = Math.hypot(fx, fz);
+        let tx = fz, tz = -fx;
+        if (Math.abs(tx) >= Math.abs(tz) ? tx < 0 : tz < 0) { tx = -tx; tz = -tz; }
+        if (h > 1e-9) { tx /= h; tz /= h; }
+        for (let i = t; i < t + 3; i++) {
+            const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+            if (ay >= h) { uv[i * 2] = x / tile; uv[i * 2 + 1] = z / tile; }
+            else { uv[i * 2] = (x * tx + z * tz) / tile; uv[i * 2 + 1] = y / tile; }
+        }
     }
     const out = new THREE.BufferGeometry();
     out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (tinted) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return out;
+}
+/** Join geometries that carry their own UVs (sprites, quads), keeping those UVs. */
+function concat(list) {
+    const parts = list.map((g) => (g.index ? g.toNonIndexed() : g));
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) {
+        const size = parts[0].attributes[name].itemSize;
+        const arr = new Float32Array(parts.reduce((s, g) => s + g.attributes[name].count * size, 0));
+        let o = 0;
+        for (const g of parts) { arr.set(g.attributes[name].array, o); o += g.attributes[name].array.length; }
+        out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
     return out;
 }
 /** A copy of a model geometry placed in the world: scaled, turned about Y, then moved. */
@@ -213,6 +270,27 @@ const flameTex = canvasTex(64, (g, s) => {
     g.fillStyle = r;
     g.fillRect(0, 0, s, s);
 });
+// A tongue of flame, taller than wide and brightest low down, for flames held close to the eye.
+const tongueTex = canvasTex(64, (g, s) => {
+    g.translate(s / 2, s * 0.64); g.scale(1, 1.75);
+    const r = g.createRadialGradient(0, 0, 0, 0, 0, s * 0.3);
+    r.addColorStop(0, 'rgba(255,214,150,1)');
+    r.addColorStop(0.3, 'rgba(255,150,58,.8)');
+    r.addColorStop(0.65, 'rgba(214,70,16,.28)');
+    r.addColorStop(1, 'rgba(160,30,0,0)');
+    g.fillStyle = r;
+    g.fillRect(-s, -s, s * 2, s * 2);
+});
+// A soft round dot: snowflakes and flying shards (without a map, points are drawn as squares).
+const dotTex = canvasTex(64, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, 'rgba(255,255,255,1)');
+    r.addColorStop(0.3, 'rgba(255,255,255,.8)');
+    r.addColorStop(0.65, 'rgba(255,255,255,.2)');
+    r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r;
+    g.fillRect(0, 0, s, s);
+});
 const TX = makeTextures();
 const MD = buildModels(THREE);
 function tex(canvas, rx = 1, ry = 1, linear = false) {
@@ -224,9 +302,41 @@ function tex(canvas, rx = 1, ry = 1, linear = false) {
     return t;
 }
 const snowTex = tex(TX.snow, 90, 130);
-// Night sky on the inside of a sphere that follows the camera.
-const sky = new THREE.Mesh(new THREE.SphereGeometry(290, 28, 16),
-    new THREE.MeshBasicMaterial({ map: tex(TX.sky), side: THREE.BackSide, fog: false, depthWrite: false, transparent: true }));
+// Night sky on the inside of a sphere that follows the camera. The painted texture gives the stars, the moon and the
+// milky band; a cloud deck drifts over it, silvered towards the moon, and the horizon glows into the fog colour.
+const cloudTex = tex(TX.clouds, 1, 1, true);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(290, 40, 20), new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex(TX.sky) }, clouds: { value: cloudTex }, fogCol: { value: scene.fog.color }, moonDir: { value: MOON_DIR },
+        time: { value: 0 }, dawn: { value: 0 } },
+    vertexShader: `varying vec3 vDir; varying vec2 vUv;
+        void main() { vUv = uv; vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D map, clouds; uniform vec3 fogCol, moonDir; uniform float time, dawn;
+        varying vec3 vDir; varying vec2 vUv;
+        void main() {
+            vec3 d = normalize(vDir);
+            float el = d.y, md = max(dot(d, moonDir), 0.0);
+            vec3 col = texture2D(map, vUv).rgb * (1.0 - dawn);
+            // The cloud deck: the view ray meets a plane overhead, so clouds crowd together towards the horizon.
+            vec2 p = d.xz / (max(el, 0.0) + 0.1) * 0.16 + vec2(time * 0.0035, time * 0.0012);
+            float c = texture2D(clouds, p).r + (texture2D(clouds, p * 3.7 - vec2(time * 0.006, 0.0)).g - 0.5) * 0.4;
+            float cov = smoothstep(0.42, 0.78, c) * smoothstep(-0.02, 0.1, el) * (1.0 - 0.8 * smoothstep(0.9984, 0.9991, md));
+            float edge = smoothstep(0.42, 0.6, c) - smoothstep(0.6, 0.85, c);
+            vec3 cloud = fogCol * 1.25 + vec3(0.016, 0.02, 0.03) * (0.4 + edge) + vec3(0.07, 0.085, 0.11) * pow(md, 10.0) * (0.5 + edge);
+            col = mix(col, cloud, cov * 0.94);
+            // Horizon: a low glow (snow and distant fires lighting the haze) that settles into the fog colour.
+            float band = exp(-max(el, 0.0) * 7.0);
+            col += (fogCol * 0.9 + vec3(0.012, 0.008, 0.004)) * band * (1.0 - cov * 0.5);
+            col = mix(col, fogCol, smoothstep(0.035, -0.01, el));
+            // Dawn: a pale sky over a warm horizon, with the clouds lit from below.
+            vec3 day = mix(fogCol * 1.05, vec3(0.32, 0.42, 0.6), smoothstep(0.0, 0.6, el));
+            day = mix(day, vec3(0.62, 0.52, 0.46), cov * 0.75);
+            col = mix(col, day, dawn);
+            gl_FragColor = vec4(col, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+        }`,
+    side: THREE.BackSide, depthWrite: false, fog: false
+}));
 sky.renderOrder = -1;
 scene.add(sky);
 
@@ -236,7 +346,7 @@ function obstacle(x0, x1, z0, z1, on = true) { const o = { x0, x1, z0, z1, on };
 const stone = new THREE.MeshLambertMaterial({ color: 0xc8ccd6, map: tex(TX.stone, 1.33, 1.33) });
 const darkStone = new THREE.MeshLambertMaterial({ color: 0xb4b8c4, map: tex(TX.darkStone, 1.33, 1.33) });
 const wood = new THREE.MeshLambertMaterial({ color: 0xc9b8a6, map: tex(TX.wood, 3.3, 3.3) });
-const doorMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: tex(TX.door) });
+const doorMat = new THREE.MeshLambertMaterial({ color: 0xd6d0ca, map: tex(TX.door) });
 const floorMat = new THREE.MeshLambertMaterial({ color: 0xb8b2aa, map: tex(TX.floor) });
 const propMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 /** Relief from a normal map, on the high-quality path only. */
@@ -312,8 +422,8 @@ function buildWorld() {
         MM.walls.push([x0, z0, x1, z1]);
     };
     const tower = (x, z, r, h, solid = true) => {
-        const g = new THREE.CylinderGeometry(r, r * 1.08, h, 10); g.translate(x, h / 2, z); darkG.push(g);
-        const roof = new THREE.ConeGeometry(r * 1.15, r * 1.3, 10); roof.translate(x, h + r * 0.65, z); roofG.push(roof);
+        const g = new THREE.CylinderGeometry(r, r * 1.08, h, 18); g.translate(x, h / 2, z); darkG.push(g);
+        const roof = new THREE.ConeGeometry(r * 1.15, r * 1.3, 18); roof.translate(x, h + r * 0.65, z); roofG.push(roof);
         if (solid) obstacle(x - r * 0.8, x + r * 0.8, z - r * 0.8, z + r * 0.8);
         MM.rounds.push([x, z, r]);
     };
@@ -497,10 +607,25 @@ function buildWorld() {
         bz.push(at(MD.props.deadTree, x, 0, z, rand(TAU), rand(0.8, 1.3)));
         obstacle(x - 0.35, x + 0.35, z - 0.35, z + 0.35);
     }
-    obstacle(GROVE.treeX - 1.3, GROVE.treeX + 1.3, GROVE.treeZ - 1.3, GROVE.treeZ + 1.3);
+    // The trunk is about 1.5 m round at eye height and its roots flare wider, so keep the eye well clear of the bark.
+    obstacle(GROVE.treeX - 1.9, GROVE.treeX + 1.9, GROVE.treeZ - 1.9, GROVE.treeZ + 1.9);
     addMesh(merge(bz), propMat);
 }
 buildWorld();
+
+/**
+ * Points fade out as they come within `near`..`far` metres of the eye (a point sprite this close fills the screen).
+ * With `sized`, each point's size is also scaled by its `aSize` attribute.
+ */
+function nearFade(mat, near, far, sized = false) {
+    mat.onBeforeCompile = (sh) => {
+        sh.vertexShader = (sized ? 'attribute float aSize;\n' : '') + 'varying float vNear;\n' + sh.vertexShader.replace('gl_PointSize = size;',
+            `gl_PointSize = size${sized ? ' * aSize' : ''};\n\tvNear = smoothstep(${near.toFixed(2)}, ${far.toFixed(2)}, -mvPosition.z);`);
+        sh.fragmentShader = 'varying float vNear;\n' + sh.fragmentShader.replace('#include <premultiplied_alpha_fragment>',
+            'gl_FragColor.a *= vNear;\n#include <premultiplied_alpha_fragment>');
+    };
+    return mat;
+}
 
 // ── Fire particles: every brazier, plus the trench once it is lit ──
 const fire = (() => {
@@ -516,9 +641,9 @@ const fire = (() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    const pts = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({
         size: 1.5, map: flameTex, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false
-    }));
+    }), 0.8, 2.6));
     pts.frustumCulled = false;
     scene.add(pts);
     return {
@@ -542,11 +667,14 @@ const fire = (() => {
 // ── Snowfall, kept in a box around the camera ──
 const snow = (() => {
     const N = 1600, R = 34;
-    const pos = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { pos[i * 3] = rand(-R, R); pos[i * 3 + 1] = rand(0, 26); pos[i * 3 + 2] = rand(-R, R); }
+    const pos = new Float32Array(N * 3), size = new Float32Array(N);
+    for (let i = 0; i < N; i++) { pos[i * 3] = rand(-R, R); pos[i * 3 + 1] = rand(0, 26); pos[i * 3 + 2] = rand(-R, R); size[i] = rand(0.55, 1.45); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ size: 0.11, color: 0xdfe8f5, transparent: true, opacity: 0.85, depthWrite: false });
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    const mat = new THREE.PointsMaterial({ size: 0.15, map: dotTex, color: 0xdfe8f5, transparent: true, opacity: 0.85, depthWrite: false });
+    // Flakes vary in size, and fade as they come within a step of the eye instead of filling the screen.
+    nearFade(mat, 0.4, 2.2, true);
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
     scene.add(pts);
@@ -576,9 +704,10 @@ const horde = (() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+    // The near riders carry their own flames; these points are the far horde, so they vanish close to the eye.
+    const pts = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({
         size: 1.3, map: flameTex, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false
-    }));
+    }), 10, 22));
     pts.frustumCulled = false;
     pts.visible = false;
     scene.add(pts);
@@ -621,7 +750,16 @@ function flush(m) {
 }
 // Figure parts are instanced. Vertex colours bake in creases, belts and boots; the per-instance colour sets cloth or skin.
 const figMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-const gearMat = new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x3c444e, shininess: 45 });
+// Held gear is physically based. Its vertex colours mix metal and organic parts, so metalness comes from the colour:
+// grey (steel, iron) is metal, anything saturated (leather, oak, cloth) is not. Dark iron is lifted so it can reflect.
+const gearMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.42 });
+gearMat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        { vec3 c = vColor.rgb; float hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
+          float metal = 1.0 - smoothstep(0.14, 0.32, sat);
+          metalnessFactor *= metal;
+          diffuseColor.rgb = mix(diffuseColor.rgb, max(diffuseColor.rgb * 1.8, vec3(0.42, 0.44, 0.47)), metal); }`);
+};
 const W_CAP = 130, A_CAP = 150, H_CAP = 52;
 const UPPER = 0.30, THIGH = 0.43;      // limb segment lengths: shoulder to elbow, hip to knee
 const WP = {
@@ -632,7 +770,8 @@ const WP = {
     uArm: part(MD.wight.upperArm, figMat, W_CAP * 2, true), fArm: part(MD.wight.foreArm, figMat, W_CAP * 2, true),
     thigh: part(MD.wight.thigh, figMat, W_CAP * 2, true), shin: part(MD.wight.shin, figMat, W_CAP * 2, true),
     // Boss gear: an ice blade in the right hand, and the Night King's crown of horns.
-    blade: part(MD.gear.iceBlade, new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0xffffff, shininess: 120, emissive: 0x20455e, transparent: true, opacity: 0.9 }), 8),
+    blade: part(MD.gear.iceBlade, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
+        ior: 1.31, emissive: 0x1a4560, envMapIntensity: 2.2, transparent: true, opacity: 0.9 }), 8),
     crown: part(MD.gear.crown, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1c3a52 }), 2)
 };
 const AP = {
@@ -659,8 +798,12 @@ const AP = {
     })(), new THREE.MeshLambertMaterial({ color: 0x3a2a1c }), 20),
     arrow: part(merge([cyl(0.008, 0.008, 0.8, 0, 0, 0, Math.PI / 2, 4), cyl(0.001, 0.02, 0.07, 0, 0, 0.43, Math.PI / 2, 4)]),
         new THREE.MeshLambertMaterial({ color: 0x8a7558 }), 48),
-    flame: part((() => { const g = new THREE.OctahedronGeometry(0.2); g.scale(1, 2.6, 1); g.translate(0, -1.05, 0.04); return g; })(),
-        new THREE.MeshBasicMaterial({ color: 0xff9a3c, fog: false }), 60)
+    // A burning arakh: three crossed quads of flame along the blade, added to what is behind them, so fire reads from any side.
+    flame: part((() => {
+        const qs = [];
+        for (let k = 0; k < 3; k++) { const q = new THREE.PlaneGeometry(0.42, 0.95); q.rotateY(k * Math.PI / 3); q.translate(0, -1.0, 0.18); qs.push(q); }
+        return concat(qs);
+    })(), new THREE.MeshBasicMaterial({ map: tongueTex, color: 0xffb070, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), 60)
 };
 const HP = {
     body: part(MD.horse.body, figMat, H_CAP, true),
@@ -777,10 +920,11 @@ function drawAlly(f) {
 }
 
 // ── First-person weapons (one per act) and the horse under the player ──
-const fpSteel = new THREE.MeshPhongMaterial({ color: 0xb9c2cf, specular: 0x90a0b4, shininess: 70 });
+// Steel and dragonglass reflect the environment map; under a night sky that means dark metal with bright edges.
+const fpSteel = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 1, roughness: 0.3, envMapIntensity: 1.6 });
 const fpLeather = new THREE.MeshLambertMaterial({ color: 0x3a2a1e });
 const fpWood = new THREE.MeshLambertMaterial({ color: 0x6a5038 });
-const fpGlass = new THREE.MeshPhongMaterial({ color: 0x15171d, specular: 0xa8c8ff, shininess: 140, emissive: 0x04060c });
+const fpGlass = new THREE.MeshPhysicalMaterial({ color: 0x0c0d12, roughness: 0.1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, ior: 1.5, envMapIntensity: 2.4 });
 const fpSkin = new THREE.MeshLambertMaterial({ color: 0x8a6a52 });
 const fpChar = new THREE.MeshLambertMaterial({ color: 0x1a1512 });
 /**
@@ -800,9 +944,13 @@ function fpWeapon(key, pieces, flames, forearm = true) {
     const hand = [ball(0.06, 0, -0.02, 0.01, 1, 1.25, 1.1)];
     if (forearm) hand.push(cap(0.045, 0.4, 0.04, -0.3, 0.2, -0.72));
     g.add(new THREE.Mesh(merge(hand), fpSkin));
-    W.flames = flames.map(([x, y, z, size]) => {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false, color: 0xffb060 }));
-        s.position.set(x, y, z); s.userData.base = size; g.add(s);
+    // Small tongues along the blade, rooted at their hot base (the sprite centre) and licking upwards. Kept small and
+    // translucent: held this close to the eye, a few large additive sprites burn out to a white blob.
+    W.flames = flames.map(([x, y, z, size], i) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tongueTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false,
+            color: new THREE.Color().setHSL(0.07 - (i / Math.max(1, flames.length - 1)) * 0.03, 1, 0.5), opacity: 0.62 }));
+        s.center.set(0.5, 0.3);
+        s.position.set(x, y, z); s.userData.base = size; s.userData.y = y; g.add(s);
         return s;
     });
     g.scale.setScalar(W.scale);
@@ -813,28 +961,30 @@ function fpWeapon(key, pieces, flames, forearm = true) {
 {
     const blade = [box(0.2, 0.04, 0.09, 0, 0.12, 0)];
     let x = 0, y = 0.14, a = 0;
+    const along = [];
     for (let i = 0; i < 7; i++) {       // a curved blade, built from short straight pieces
         const g = new THREE.BoxGeometry(0.03, 0.2, 0.085 - i * 0.006);
         g.rotateZ(a);
         g.translate(x - Math.sin(a) * 0.1, y + Math.cos(a) * 0.1, 0);
         blade.push(g);
+        along.push([x - Math.sin(a) * 0.05, y + Math.cos(a) * 0.05], [x - Math.sin(a) * 0.145, y + Math.cos(a) * 0.145]);
         x -= Math.sin(a) * 0.19; y += Math.cos(a) * 0.19; a += 0.16;
     }
     fpWeapon('arakh', [[blade, fpSteel], [[cyl(0.024, 0.026, 0.3, 0, -0.05, 0)], fpLeather]],
-        [0, 1, 2, 3, 4, 5].map((i) => { const t = i / 5; return [-t * t * 0.5, 0.25 + t, 0, 0.34 - t * 0.1]; }));
+        along.slice(1).map(([px, py], i) => [px, py, 0, 0.17 - i * 0.006]));
     fpWeapon('spear', [
         [[cyl(0.02, 0.02, 2.7, 0, 0.75, 0, 0, 7)], fpWood],
         [[cyl(0.001, 0.05, 0.36, 0, 2.28, 0, 0, 6, 0.4), cyl(0.03, 0.03, 0.08, 0, 2.08, 0, 0, 7)], fpSteel],
         [[ball(0.06, 0, 0.5, 0.01, 1, 1.25, 1.1)], fpSkin]
-    ], [[0, 2.2, 0, 0.3], [0, 2.38, 0, 0.22]], false);
+    ], [[0, 2.12, 0, 0.2], [0.01, 2.22, 0, 0.17], [-0.01, 2.32, 0, 0.14], [0, 2.42, 0, 0.11]], false);
     fpWeapon('sword', [
         [[box(0.055, 0.98, 0.014, 0, 0.62, 0), cyl(0.001, 0.028, 0.1, 0, 1.16, 0, 0, 4, 0.3), box(0.28, 0.035, 0.05, 0, 0.11, 0), ball(0.036, 0, -0.17, 0)], fpSteel],
         [[cyl(0.022, 0.024, 0.24, 0, -0.03, 0)], fpLeather]
-    ], [0, 1, 2, 3, 4].map((i) => [0, 0.3 + i * 0.2, 0, 0.3 - i * 0.03]));
+    ], [...Array(10).keys()].map((i) => [0, 0.2 + i * 0.1, 0, 0.16 - i * 0.007]));
     fpWeapon('torch', [
         [[cyl(0.026, 0.03, 0.75, 0, 0.22, 0, 0, 7)], fpWood],
         [[cyl(0.06, 0.045, 0.22, 0, 0.68, 0, 0, 8)], fpChar]
-    ], [[0, 0.8, 0, 0.55], [0.02, 0.96, 0, 0.46], [-0.02, 1.12, 0, 0.34], [0, 1.26, 0, 0.22]]);
+    ], [[0, 0.72, 0, 0.36], [0.04, 0.76, 0.03, 0.3], [-0.04, 0.76, -0.02, 0.3], [0.02, 0.86, -0.03, 0.27], [-0.02, 0.9, 0.03, 0.24], [0, 1.0, 0, 0.2], [0.01, 1.1, 0, 0.15]]);
     fpWeapon('dagger', [
         [[cyl(0.001, 0.045, 0.36, 0, 0.3, 0, 0, 5, 0.35)], fpGlass],
         [[cyl(0.02, 0.022, 0.16, 0, 0.02, 0), box(0.1, 0.02, 0.035, 0, 0.11, 0)], fpLeather]
@@ -852,7 +1002,7 @@ const debris = (() => {
     for (let i = 0; i < N; i++) pos[i * 3 + 1] = -50;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.075, color: 0xcfe2f2, transparent: true, opacity: 0.9, depthWrite: false }));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.1, map: dotTex, color: 0xcfe2f2, transparent: true, opacity: 0.9, depthWrite: false }));
     pts.frustumCulled = false;
     scene.add(pts);
     let next = 0;
@@ -1799,8 +1949,21 @@ function beginGrove() {
     say('Archers ring the weirwood. Someone presses a dragonglass dagger into your hand. Keep the dead off them.', 7);
     Sfx.setAmbience(Object.assign({ wind: 0, battle: 0, fire: 0, gallop: 0, drums: 0, crowd: 0, heart: 0 }, AMBIENCE.grove));
 }
+/** The last scene: the view steps back from the weirwood and lifts to its crown as the light comes. */
+function simDawn(dt) {
+    G.dawn = clamp((G.t - 1.5) / 6, 0, 1);
+    if (G.act === 5) {
+        const dx = P.x - GROVE.treeX, dz = P.z - GROVE.treeZ, d = Math.hypot(dx, dz) || 1, k = 1 - Math.exp(-dt * 0.9);
+        if (d < 9) { const nd = d + (9 - d) * k; P.x = GROVE.treeX + dx / d * nd; P.z = GROVE.treeZ + dz / d * nd; }
+        const turn = angTo(GROVE.treeX, GROVE.treeZ) - P.yaw;
+        P.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k * 1.5;
+        P.pitch += (0.24 - P.pitch) * k;
+        P.bobT += dt * 1.2 * (9 - Math.min(9, d));
+    }
+    if (G.t > 8.5) win();
+}
 function beginDawn(text) {
-    G.phase = 'dawn'; G.t = 0;
+    G.phase = 'dawn'; G.t = 0; G.cut = G.act === 5;
     Sfx.play('shatter'); Sfx.setAmbience({ battle: 0, drums: 0, fire: 0.3, wind: 0.4 });
     for (const w of wights) if (w.state === 'alive') w.dieAt = rand(0.1, 1.6);
     say(text, 6);
@@ -1861,7 +2024,7 @@ function sim(dt) {
     simWights(dt);
     simAllies(dt);
     simArrows(dt);
-    if (G.phase === 'dawn') { G.dawn = clamp((G.t - 1.5) / 6, 0, 1); if (G.t > 8.5) win(); }
+    if (G.phase === 'dawn') simDawn(dt);
     else [null, simAct1, simAct2, simAct3, simAct4, simAct5][G.act](dt);
 }
 
@@ -1872,7 +2035,7 @@ function updateLights(t) {
     for (const b of BRAZIERS) if (b.on) srcs.push([Math.hypot(b.x - camera.position.x, b.z - camera.position.z), b.x, 2.2, b.z, 46]);
     if (G.trenchLit) for (let i = -1; i <= 1; i++) {
         const x = Math.round(camera.position.x / 16) * 16 + i * 16;
-        srcs.push([Math.hypot(x - camera.position.x, 10 - camera.position.z), x, 2.5, 10, 90]);
+        srcs.push([Math.hypot(x - camera.position.x, 10 - camera.position.z), x, 3.2, 10, 52]);
     }
     srcs.sort((a, b) => a[0] - b[0]);
     for (let i = 0; i < fireLights.length; i++) {
@@ -1932,10 +2095,14 @@ function render(dt, t) {
         for (let i = 0; i < W.flames.length; i++) {
             const f = W.flames[i];
             f.visible = alight;
-            const sc = f.userData.base * (0.8 + 0.4 * Math.abs(Math.sin(t * 14 + i * 1.9)));
-            f.scale.set(sc, sc * 1.5, 1);
+            // Each tongue flickers and stretches upward on its own beat.
+            const lick = (t * 2.3 + i * 0.37) % 1, flick = 0.75 + 0.35 * Math.abs(Math.sin(t * 13 + i * 2.3));
+            const sc = f.userData.base * flick;
+            f.scale.set(sc * (1 - lick * 0.35), sc * (1.5 + lick * 0.9), 1);
+            f.position.y = f.userData.y + lick * f.userData.base * 0.25;
+            f.material.opacity = 0.62 * (1 - lick * lick * 0.6);
         }
-        swordLight.intensity = alight ? (W.lit ? 17 : 13) * (0.85 + 0.15 * Math.sin(t * 15)) : 0;
+        swordLight.intensity = alight ? (W.lit ? 12 : 8) * (0.85 + 0.15 * Math.sin(t * 15)) : 0;
         mount.visible = P.mounted;
         if (P.mounted) { mount.position.set(P.x, Math.sin(P.gallop * 2) * 0.07, P.z); mount.rotation.y = P.yaw; }
     }
@@ -1972,7 +2139,9 @@ function render(dt, t) {
     moon.target.position.set(camera.position.x, 0, camera.position.z);
     moon.position.copy(MOON_DIR).multiplyScalar(120).add(moon.target.position);
     sky.position.copy(camera.position);
-    sky.material.opacity = 1 - G.dawn;
+    sky.material.uniforms.time.value = t;
+    sky.material.uniforms.dawn.value = G.dawn;
+    scene.environment = G.dawn > 0.5 ? ENV.dawn : G.act === 4 && G.mode !== 'menu' ? ENV.halls : ENV.night;
     debris.update(dt);
     fire.update(t);
     snow.update(dt, camera.position.x, camera.position.z);

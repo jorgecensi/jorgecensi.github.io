@@ -21,13 +21,20 @@ fi
 [ -x "$JEKYLL" ] || { echo "could not locate the jekyll binary (tried: $JEKYLL)"; exit 1; }
 
 echo "==> building site"
-(cd "$REPO" && "$JEKYLL" build >/dev/null) || { echo "jekyll build failed"; exit 1; }
+# Where gems from several Gemfiles are installed side by side (a Windows Ruby, for one), the bare binary can
+# activate the wrong version of a gem; `bundle exec` picks the Gemfile's.
+(cd "$REPO" && { "$JEKYLL" build >/dev/null 2>&1 || bundle exec "$JEKYLL" build >/dev/null; }) || { echo "jekyll build failed"; exit 1; }
+
+# The first Python that actually runs (on Windows, `python3` can be the Microsoft Store stub).
+PY=""
+for p in python3 python; do "$p" -c 'import http.server' >/dev/null 2>&1 && { PY="$p"; break; }; done
+[ -n "$PY" ] || { echo "no working python3 or python on PATH"; exit 1; }
 
 # winterfell/{index.html,sw.js,manifest.json} contain no Liquid beyond the
 # frontmatter, so a plain static server over _site/ is equivalent to
 # `jekyll serve` and starts far faster.
 echo "==> serving _site on :$PORT"
-(cd "$REPO/_site" && python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
+(cd "$REPO/_site" && "$PY" -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
 SERVER=$!
 trap 'kill "$SERVER" 2>/dev/null' EXIT
 
