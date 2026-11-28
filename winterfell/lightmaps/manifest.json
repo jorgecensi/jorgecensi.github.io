@@ -1,0 +1,94 @@
+{
+ "scale": 1.6,
+ "groups": {
+  "castle": {
+   "size": 2048,
+   "hq": [
+    "sky",
+    "moonI"
+   ],
+   "lq": [
+    "sky",
+    "moonI",
+    "moonD"
+   ],
+   "meshes": [
+    [
+     "castle-stone",
+     8964,
+     1727214.0
+    ],
+    [
+     "castle-dark",
+     6264,
+     1170675.0
+    ],
+    [
+     "castle-roof",
+     3180,
+     625080.1
+    ],
+    [
+     "keep-porch",
+     144,
+     27259.9
+    ]
+   ]
+  },
+  "yard": {
+   "size": 1024,
+   "hq": [
+    "sky",
+    "moonI"
+   ],
+   "lq": [
+    "sky",
+    "moonI",
+    "moonD"
+   ],
+   "meshes": [
+    [
+     "yard",
+     6,
+     1104.1
+    ]
+   ]
+  },
+  "halls": {
+   "size": 2048,
+   "hq": [
+    "sky"
+   ],
+   "lq": [
+    "sky"
+   ],
+   "meshes": [
+    [
+     "halls-walls",
+     9720,
+     2426976.0
+    ],
+    [
+     "halls-floor",
+     36,
+     8965.8
+    ],
+    [
+     "halls-ceiling",
+     36,
+     9187.2
+    ],
+    [
+     "halls-wood",
+     612,
+     133051.7
+    ],
+    [
+     "halls-lintels",
+     216,
+     60814.8
+    ]
+   ]
+  }
+ }
+}

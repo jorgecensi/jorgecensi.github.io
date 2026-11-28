@@ -11,6 +11,7 @@ import { RenderPass } from '../lib/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../lib/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '../lib/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from '../lib/addons/postprocessing/SMAAPass.js';
+import { GLTFLoader } from '../lib/addons/loaders/GLTFLoader.js';
 import { Sfx } from './sfx.js';
 import { makeTextures } from './textures.js';
 import { buildModels } from './models.js';
@@ -25,6 +26,7 @@ const STORE_KEY = 'winterfell-progress-v1';
 // High quality (moon shadows, normal maps) is the default on desktop; phones get the lighter path. `?q=high` or `?q=low` overrides.
 const QUALITY = new URLSearchParams(location.search).get('q');
 const HQ = QUALITY ? QUALITY === 'high' : !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const LO = HQ ? '' : '-lo';     // file suffix of the phone-sized baked assets (tools/winterfell-blender)
 
 // ── World layout (metres). North, where the dead come from, is -Z. ──
 const Z_MUSTER = -30;      // where the horde starts
@@ -328,20 +330,25 @@ function tex(canvas, rx = 1, ry = 1, linear = false) {
     return t;
 }
 const snowTex = tex(TX.snow, 90, 130);
-// Night sky on the inside of a sphere that follows the camera. The painted texture gives the stars, the moon and the
-// milky band; a cloud deck drifts over it, silvered towards the moon, and the horizon glows into the fog colour.
+// Night sky on the inside of a sphere that follows the camera. The sky panorama rendered in Blender (sky/sky.webp, phones
+// sky-lo.webp; see tools/winterfell-blender/render_sky.py) gives the stars, the milky band, the moon and a high moonlit
+// cloud deck; until it loads, or if it never does, the painted canvas texture stands in. A lower cloud deck drifts over
+// either, silvered towards the moon, and the horizon glows into the fog colour.
 const cloudTex = tex(TX.clouds, 1, 1, true);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(290, 40, 20), new THREE.ShaderMaterial({
-    uniforms: { map: { value: tex(TX.sky) }, clouds: { value: cloudTex }, fogCol: { value: scene.fog.color }, moonDir: { value: MOON_DIR },
+    uniforms: { map: { value: tex(TX.sky) }, pano: { value: null }, usePano: { value: 0 }, clouds: { value: cloudTex }, fogCol: { value: scene.fog.color }, moonDir: { value: MOON_DIR },
         time: { value: 0 }, dawn: { value: 0 }, moonBoost: { value: HQ ? 2.2 : 0 } },
     vertexShader: `varying vec3 vDir; varying vec2 vUv;
         void main() { vUv = uv; vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D map, clouds; uniform vec3 fogCol, moonDir; uniform float time, dawn, moonBoost;
+    fragmentShader: `uniform sampler2D map, pano, clouds; uniform vec3 fogCol, moonDir; uniform float time, dawn, moonBoost, usePano;
         varying vec3 vDir; varying vec2 vUv;
         void main() {
             vec3 d = normalize(vDir);
             float el = d.y, md = max(dot(d, moonDir), 0.0);
-            vec3 col = texture2D(map, vUv).rgb * (1.0 - dawn) * (1.0 + moonBoost * smoothstep(0.9986, 0.9991, md));
+            // The panorama is equirectangular by view direction: u = 0.75 + atan(z, x) / 2pi, v = 0.5 + asin(y) / pi.
+            vec3 base = usePano > 0.5 ? texture2D(pano, vec2(fract(0.75 + atan(d.z, d.x) * 0.1591549), asin(clamp(el, -1.0, 1.0)) * 0.3183099 + 0.5)).rgb
+                : texture2D(map, vUv).rgb;
+            vec3 col = base * (1.0 - dawn) * (1.0 + moonBoost * smoothstep(0.9986, 0.9991, md));
             // The cloud deck: the view ray meets a plane overhead, so clouds crowd together towards the horizon.
             vec2 p = d.xz / (max(el, 0.0) + 0.1) * 0.16 + vec2(time * 0.0035, time * 0.0012);
             float c = texture2D(clouds, p).r + (texture2D(clouds, p * 3.7 - vec2(time * 0.006, 0.0)).g - 0.5) * 0.4;
@@ -365,6 +372,16 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(290, 40, 20), new THREE.Shad
 }));
 sky.renderOrder = -1;
 scene.add(sky);
+const skyReady = new Promise((done) => new THREE.TextureLoader().load(`sky/sky${LO}.webp`, (t) => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    // No mipmaps: the seam where u wraps would pick the smallest one and draw a line down the sky.
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.wrapS = THREE.RepeatWrapping;
+    sky.material.uniforms.pano.value = t;
+    sky.material.uniforms.usePano.value = 1;
+    done();
+}, undefined, () => { console.warn('sky panorama failed to load; keeping the painted sky'); done(); }));
 
 // ── Static world ──
 const obstacles = [];   // axis-aligned boxes walkers cannot enter: { x0, x1, z0, z1, on }
@@ -386,11 +403,114 @@ relief(darkStone, TX.darkStoneN, 1.33, 1.33, 1.2);
 relief(wood, TX.woodN, 3.3, 3.3, 0.8);
 relief(doorMat, TX.doorN, 1, 1, 1);
 relief(floorMat, TX.floorN, 1, 1, 1);
-function addMesh(geo, mat) {
+// The stone baked in Blender (tools/winterfell-blender/bake_materials.py; phones get the half-size -lo files and no
+// normal maps) takes over from the canvas textures as it loads. The image is swapped inside the same texture object, so
+// every material that shares it, the lightmapped copies included, follows. (Disposing first matters: the GPU copy was
+// allocated at the canvas's size, and an upload of a larger image into it fails.)
+function swapImage(t, url) {
+    return new THREE.ImageLoader().loadAsync(url).then((img) => { t.dispose(); t.image = img; t.needsUpdate = true; })
+        .catch(() => console.warn('could not load ' + url + '; keeping the canvas texture'));
+}
+const texturesReady = Promise.all([
+    swapImage(stone.map, `textures/stone${LO}.webp`), swapImage(darkStone.map, `textures/darkStone${LO}.webp`),
+    HQ && swapImage(stone.normalMap, 'textures/stone-normal.webp'), HQ && swapImage(darkStone.normalMap, 'textures/darkStone-normal.webp')
+]);
+// Static meshes that tools/winterfell-blender bakes lightmaps for, by name. Once the lightmaps load (see loadBaked()),
+// each gets lightmap UVs and a lightmapped copy of its material; until then, or if they never load, it is lit as before.
+const BAKED = {};
+function addMesh(geo, mat, bake) {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = m.receiveShadow = HQ && !mat.isMeshBasicMaterial;
     scene.add(m);
+    if (bake) { m.name = bake; BAKED[bake] = m; }
     return m;
+}
+const LM_MATS = [];
+const WEIRWOOD = [];
+/**
+ * The weirwood modelled and baked in Blender (tools/winterfell-blender/make_weirwood.py; phones get the lighter
+ * weirwood-lo.glb). It replaces the procedural stand-in once loaded; the collision box and GROVE stay game.js's own.
+ * Its materials become Lambert like the rest of the world (the glTF ones are physically based, and the environment map
+ * would light them twice over the hemisphere light), and the leaf cards are alpha-tested and double-sided.
+ */
+async function loadWeirwood() {
+    const gltf = await new GLTFLoader().loadAsync(`models/weirwood${LO}.glb`);
+    const tree = gltf.scene;
+    tree.position.set(GROVE.treeX, 0, GROVE.treeZ);
+    tree.traverse((o) => {
+        if (!o.isMesh) return;
+        const src = o.material, leaves = /^leaves/.test(src.name);
+        const mat = new THREE.MeshLambertMaterial({ map: src.map, side: leaves ? THREE.DoubleSide : THREE.FrontSide, alphaTest: leaves ? 0.5 : 0 });
+        if (HQ && src.normalMap) { mat.normalMap = src.normalMap; mat.normalScale.copy(src.normalScale); }
+        src.dispose();
+        o.material = mat;
+        o.castShadow = o.receiveShadow = HQ;
+    });
+    scene.add(tree);
+    for (const m of WEIRWOOD) { scene.remove(m); m.geometry.dispose(); }
+}
+/**
+ * Lightmaps baked in Blender (tools/winterfell-blender/bake_lightmaps.py) for the BAKED meshes: sky light with its
+ * occlusion and the snow's bounce, plus, on phones, the moon with its shadows. The geometry stays game.js's own; the bake
+ * ships an atlas per group, phone-sized as <group>-lo.webp, and the lightmap UVs (<group>.uv1: uint16 pairs in the order
+ * of each mesh's non-indexed vertices). manifest.json records each mesh's vertex count and a position checksum, so a mesh
+ * whose layout changed since the bake keeps plain lighting instead of a lightmap that no longer fits; rerun the bake then.
+ * ?nobake=1 skips all of it (export_world.js uses that).
+ */
+async function loadBaked() {
+    if (new URLSearchParams(location.search).has('nobake')) return;
+    const base = 'lightmaps/';
+    let man;
+    try { man = await (await fetch(base + 'manifest.json')).json(); } catch (e) { console.warn('no lightmaps', e); return; }
+    const texLoader = new THREE.TextureLoader();
+    await Promise.all(Object.entries(man.groups).map(async ([group, g]) => {
+        const [tex, buf] = await Promise.all([texLoader.loadAsync(`${base}${group}${LO}.webp`),
+            fetch(`${base}${group}.uv1`).then((r) => r.arrayBuffer())]);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.channel = 1;
+        // Light varies slowly and islands sit close together in the atlas: no mipmaps, so no bleeding between them.
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        // The variant that holds the moon's direct light replaces the directional light, not just the hemisphere light.
+        const moonBaked = (HQ ? g.hq : g.lq).includes('moonD');
+        const uv = new Uint16Array(buf);
+        const mats = new Map();
+        let off = 0;
+        for (const [name, count, sum] of g.meshes) {
+            const slice = uv.subarray(off * 2, (off + count) * 2);
+            off += count;
+            const m = BAKED[name];
+            if (!m) continue;
+            m.updateMatrixWorld(true);
+            const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+            const p = geo.attributes.position, w = new THREE.Vector3();
+            let s = 0;
+            for (let i = 0; i < p.count; i++) { w.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); s += Math.abs(w.x) + Math.abs(w.y) + Math.abs(w.z); }
+            if (p.count !== count || Math.abs(s - sum) > 1e-4 * sum + 1) {
+                console.warn(`lightmap for ${name} is stale (layout changed since the bake): rerun tools/winterfell-blender`);
+                continue;
+            }
+            geo.setAttribute('uv1', new THREE.BufferAttribute(slice, 2, true));
+            if (geo !== m.geometry) { m.geometry.dispose(); m.geometry = geo; }
+            if (!mats.has(m.material)) mats.set(m.material, lightmapped(m.material, tex, man.scale, moonBaked));
+            m.material = mats.get(m.material);
+        }
+    }));
+}
+/** A copy of mat lit by the lightmap in place of the hemisphere light (and the moon, when moonBaked). */
+function lightmapped(mat, tex, scale, moonBaked) {
+    const lm = mat.clone();
+    lm.lightMap = tex;
+    // The bake stores irradiance / pi times scale; three.js adds lightMap * lightMapIntensity to the irradiance.
+    lm.userData.lm = Math.PI / scale;
+    lm.lightMapIntensity = lm.userData.lm;
+    // three.js writes the light counts into the shader as text after this hook runs, so the loops over the replaced
+    // lights are cut from the chunk itself: a count of 0 skips them.
+    const chunk = THREE.ShaderChunk.lights_fragment_begin.replace(moonBaked ? /NUM_(HEMI|DIR)_LIGHTS\b/g : /NUM_HEMI_LIGHTS\b/g, '0');
+    lm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', chunk); };
+    lm.customProgramCacheKey = () => 'lightmapped' + (moonBaked ? '-moon' : '');
+    LM_MATS.push(lm);
+    return lm;
 }
 
 const BRAZIERS = [];
@@ -427,7 +547,7 @@ function buildWorld() {
     // The yard is trampled mud, not snow.
     const mudMat = new THREE.MeshLambertMaterial({ color: 0xb0aca6, map: tex(TX.mud, 17, 30) });
     relief(mudMat, TX.mudN, 17, 30, 1);
-    const yard = addMesh(new THREE.PlaneGeometry(105, 183), mudMat);
+    const yard = addMesh(new THREE.PlaneGeometry(105, 183), mudMat, 'yard');
     yard.castShadow = false;
     yard.rotation.x = -Math.PI / 2;
     yard.position.set(43.5, 0.02, 131.5);
@@ -525,14 +645,14 @@ function buildWorld() {
     { const m = addMesh(box(18, 5, 9, -55, 2.5, 49.5), new THREE.MeshPhongMaterial({ color: 0x9fb8a0, emissive: 0x1c2a14, transparent: true, opacity: 0.55, shininess: 90 }));
       m.castShadow = false; obstacle(-64, -46, 45, 54); MM.blds.push([-64, -46, 45, 54]); }
 
-    addMesh(merge(stoneG), stone);
-    addMesh(merge(darkG), darkStone);
-    addMesh(merge(roofG), new THREE.MeshLambertMaterial({ color: 0x23262d }));
-    addMesh(merge(glowG), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 2.2) }));
+    addMesh(merge(stoneG), stone, 'castle-stone');
+    addMesh(merge(darkG), darkStone, 'castle-dark');
+    addMesh(merge(roofG), new THREE.MeshLambertMaterial({ color: 0x23262d }), 'castle-roof');
+    addMesh(merge(glowG), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 2.2) }), 'castle-windows');
 
     // The Great Keep's door: a pale stone porch, two oak leaves, and firelight behind them once they open.
     { const [kx, kz] = KEEP_DOOR;
-      addMesh(merge([box(1, 5.8, 1.2, kx - 3.2, 2.9, kz - 0.5), box(1, 5.8, 1.2, kx + 3.2, 2.9, kz - 0.5), box(7.6, 1.1, 1.5, kx, 6.3, kz - 0.6), box(7, 0.24, 2.2, kx, 0.12, kz - 1.4)], 2.5), stone);
+      addMesh(merge([box(1, 5.8, 1.2, kx - 3.2, 2.9, kz - 0.5), box(1, 5.8, 1.2, kx + 3.2, 2.9, kz - 0.5), box(7.6, 1.1, 1.5, kx, 6.3, kz - 0.6), box(7, 0.24, 2.2, kx, 0.12, kz - 1.4)], 2.5), stone, 'keep-porch');
       pair('keep', kx, kz - 0.14, 2.7, 5.2);
       keepGlow = addMesh(new THREE.PlaneGeometry(5.4, 5.2), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 1.8), fog: false }));
       keepGlow.rotation.y = Math.PI; keepGlow.position.set(kx, 2.6, kz - 0.03); keepGlow.visible = false; }
@@ -590,9 +710,9 @@ function buildWorld() {
             if (!anyHall(h.x1 + 0.3, cz)) hw.push(box(0.5, WH, 1, h.x1 + 0.25, WH / 2, cz));
         }
     }
-    addMesh(merge(hw), stone);
-    addMesh(merge([box(40, 0.1, 88, 205, 0.03, -41)], 3), floorMat);
-    addMesh(merge([box(40, 0.4, 88, 205, WH + 0.2, -41)]), darkStone);
+    addMesh(merge(hw), stone, 'halls-walls');
+    addMesh(merge([box(40, 0.1, 88, 205, 0.03, -41)], 3), floorMat, 'halls-floor');
+    addMesh(merge([box(40, 0.4, 88, 205, WH + 0.2, -41)]), darkStone, 'halls-ceiling');
     // Long tables with benches, roof beams, and a stone lintel over every doorway.
     const hallWood = [box(2, 0.12, 17, 194, 0.9, -15.5), box(2, 0.12, 17, 206, 0.9, -15.5)];
     for (const x of [194, 206]) {
@@ -600,9 +720,9 @@ function buildWorld() {
         hallWood.push(box(0.4, 0.08, 16.5, x - 1.25, 0.5, -15.5), box(0.4, 0.08, 16.5, x + 1.25, 0.5, -15.5));
     }
     for (let z = -27; z <= -3; z += 6) hallWood.push(box(24, 0.5, 0.5, 200, WH - 0.3, z));
-    addMesh(merge(hallWood, 1.5), wood);
+    addMesh(merge(hallWood, 1.5), wood, 'halls-wood');
     addMesh(merge([box(6, 1.2, 0.9, 200, 5.4, -29.8), box(0.9, 1.2, 6, 202.3, 5.4, -52.5), box(6, 1.2, 0.9, 219.5, 5.4, -55.2),
-        box(6, 1.4, 0.5, 219.5, 5.3, -81.8), box(0.5, 4.6, 0.5, 216.9, 2.3, -81.8), box(0.5, 4.6, 0.5, 222.1, 2.3, -81.8)], 2.5), darkStone);
+        box(6, 1.4, 0.5, 219.5, 5.3, -81.8), box(0.5, 4.6, 0.5, 216.9, 2.3, -81.8), box(0.5, 4.6, 0.5, 222.1, 2.3, -81.8)], 2.5), darkStone, 'halls-lintels');
     pair('hallIn', 200, -0.12, 2.6, 4.8);
     pair('hallOut', 219.5, -81.84, 2.3, 4.6);
     setDoors('hallOut', -0.45, 0, true);     // ajar, with cold light from the godswood behind it
@@ -620,8 +740,9 @@ function buildWorld() {
         MM.rounds.push([x, z, 1.2, 1]);
     }
     addMesh(merge(pines), propMat);
-    addMesh(at(MD.props.weirwood, GROVE.treeX, 0, GROVE.treeZ), propMat);
-    addMesh(at(MD.props.weirwoodLeaves, GROVE.treeX, 0, GROVE.treeZ), propMat);
+    // Stand-ins until the modelled weirwood loads (see loadWeirwood()).
+    WEIRWOOD.push(addMesh(at(MD.props.weirwood, GROVE.treeX, 0, GROVE.treeZ), propMat),
+        addMesh(at(MD.props.weirwoodLeaves, GROVE.treeX, 0, GROVE.treeZ), propMat));
     // Dressing: banners by the gate and the keep door, barricades out on the flanks, dead trees on the field.
     for (const [x, z, ry] of [[-14.5, 35, 0], [14.5, 35, 0], [KEEP_DOOR[0] - 7.5, 123, Math.PI], [KEEP_DOOR[0] + 7.5, 123, Math.PI], [54, 167, Math.PI], [70, 167, Math.PI]]) bz.push(at(MD.props.banner, x, 0, z, ry));
     for (const side of [-1, 1]) for (let x = 44; x <= 84; x += 4) {
@@ -651,6 +772,25 @@ function nearFade(mat, near, far, sized = false) {
             'gl_FragColor.a *= vNear;\n#include <premultiplied_alpha_fragment>');
     };
     return mat;
+}
+
+// The ice blade: cracked ice (a normal map baked in Blender) under a smooth glaze (the clearcoat keeps its own normals).
+let iceMat;
+new THREE.TextureLoader().load(`textures/ice-normal${LO}.webp`, (t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    iceMat.normalMap = t;
+    iceMat.normalScale.set(0.7, 0.7);
+    iceMat.needsUpdate = true;
+});
+/** UVs for a model geometry by planar projection on its two longest extents (models.js builds none). */
+function planarUV(geo, perMetre) {
+    geo.computeBoundingBox();
+    const size = geo.boundingBox.getSize(new THREE.Vector3());
+    const [a, b] = [0, 1, 2].sort((i, j) => size.getComponent(j) - size.getComponent(i));
+    const p = geo.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getComponent(i, a) * perMetre; uv[i * 2 + 1] = p.getComponent(i, b) * perMetre; }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return geo;
 }
 
 // ── Fire particles: every brazier, plus the trench once it is lit ──
@@ -918,7 +1058,7 @@ const WP = {
     uArm: part(MD.wight.upperArm, figMat, W_CAP * 2, true), fArm: part(MD.wight.foreArm, figMat, W_CAP * 2, true),
     thigh: part(MD.wight.thigh, figMat, W_CAP * 2, true), shin: part(MD.wight.shin, figMat, W_CAP * 2, true),
     // Boss gear: an ice blade in the right hand, and the Night King's crown of horns.
-    blade: part(MD.gear.iceBlade, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
+    blade: part(planarUV(MD.gear.iceBlade, 6), iceMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04,
         ior: 1.31, emissive: 0x1a4560, envMapIntensity: 2.2, transparent: true, opacity: 0.9 }), 8),
     crown: part(MD.gear.crown, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1c3a52 }), 2)
 };
@@ -2265,6 +2405,7 @@ function render(dt, t) {
     } else if (scene.fog.density !== 0.02) {
         scene.background.copy(NIGHT); scene.fog.color.copy(NIGHT); scene.fog.density = 0.02; hemi.intensity = 1.5; snow.mat.opacity = 0.85;
     }
+    for (const m of LM_MATS) m.lightMapIntensity = m.userData.lm * hemi.intensity / 1.5;
     snow.pts.visible = G.act !== 4 || G.mode === 'menu';
     for (const w of wights) drawWight(w);
     for (const a of allies) if (a.state !== 'gone') drawAlly(a);
@@ -2561,6 +2702,14 @@ atk.addEventListener('touchcancel', () => { input.held = false; });
 if (DEBUG) {
     window.__winterfell = {
         G, P, wights, allies, progress, renderer, scene, composer, HQ,
+        /** Resolves once the sky panorama, the lightmaps and the models have loaded (or failed to). */
+        ready() { return baked; },
+        /** Which of the assets baked in tools/winterfell-blender are in use (for the e2e assets spec). */
+        assets() {
+            return { lightmapped: Object.keys(BAKED).filter((k) => !!BAKED[k].material.lightMap), sky: sky.material.uniforms.usePano.value === 1,
+                weirwood: WEIRWOOD.every((m) => !m.parent), stone: [stone.map, darkStone.map].every((t) => t.image instanceof HTMLImageElement),
+                ice: !!(iceMat && iceMat.normalMap) };
+        },
         get state() {
             return { mode: G.mode, act: G.act, phase: G.phase, t: G.t, hp: P.hp, kills: G.kills, x: P.x, z: P.z, mounted: P.mounted, weapon: P.weapon,
                 qte: G.qte ? { label: G.qte.label, go: G.qte.go } : null,
@@ -2574,10 +2723,40 @@ if (DEBUG) {
         attack() { input.attack = true; },
         god(on = true) { G.god = on; },
         bot(on = true) { G.bot = on; if (!on) { input.sy = 0; input.held = false; } },
-        spawn(x, z, o) { return spawnWight(x, z, o); }
+        spawn(x, z, o) { return spawnWight(x, z, o); },
+        /**
+         * Everything tools/winterfell-blender needs to bake lightmaps, read from the live scene: each BAKED mesh in world
+         * space (positions, normals, texture UVs, material colour), the braziers, and the lights the bake must match.
+         */
+        bakeDump() {
+            const meshes = {};
+            for (const [name, m] of Object.entries(BAKED)) {
+                m.updateMatrixWorld(true);
+                const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld);
+                const mat = m.material;
+                meshes[name] = {
+                    position: Array.from(g.attributes.position.array, (v) => +v.toFixed(4)),
+                    normal: Array.from(g.attributes.normal.array, (v) => +v.toFixed(4)),
+                    uv: Array.from(g.attributes.uv.array, (v) => +v.toFixed(5)),
+                    color: mat.color.getHexString(), emissive: !!mat.isMeshBasicMaterial,
+                    map: mat.map ? Object.keys(TX).find((k) => TX[k] === mat.map.image) || null : null
+                };
+            }
+            const c = (col) => [col.r, col.g, col.b];       // linear RGB
+            return {
+                meshes,
+                braziers: BRAZIERS.map((b) => [b.x, b.z]),
+                fire: { color: c(fireLights[0].color), intensity: 46, height: 2.2 },
+                moon: { dir: MOON_DIR.toArray(), color: c(moon.color), intensity: moon.intensity },
+                hemi: { sky: c(hemi.color), ground: c(hemi.groundColor), intensity: 1.5 },
+                fog: c(NIGHT), exposure: renderer.toneMappingExposure
+            };
+        }
     };
 }
 
 makeUnsullied();
 refreshMenu();
+const baked = Promise.all([skyReady, texturesReady, loadBaked().catch((e) => console.warn('lightmaps failed to load', e)),
+    loadWeirwood().catch((e) => console.warn('weirwood model failed to load; keeping the procedural one', e))]);
 requestAnimationFrame(frame);

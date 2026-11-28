@@ -4,3 +4,5 @@ vendor
 .DS_Store
 .claude/worktrees/node_modules/
 node_modules/
+tools/winterfell-blender/build/
+tools/winterfell-blender/__pycache__/

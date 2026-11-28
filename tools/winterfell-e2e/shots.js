@@ -87,7 +87,8 @@ async function frameRate(page, ms = 2500) {
         page.on('console', (m) => { if (m.type() === 'error' && !/Service Worker|GL Driver|GPU stall|swiftshader/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
         try {
             await page.goto(`http://127.0.0.1:${PORT}/winterfell/?debug=1&q=${q}`);
-            await page.waitForFunction(() => window.__winterfell && (!window.__winterfell.ready || window.__winterfell.ready()), null, { timeout: 30000 });
+            await page.waitForFunction(() => window.__winterfell, null, { timeout: 30000 });
+            await page.evaluate(() => window.__winterfell.ready && window.__winterfell.ready());
             await page.evaluate(`(${sc.setup.toString()})(window.__winterfell)`);
             await page.waitForTimeout(900);     // let the swing settle, doors swing and textures upload
             const hide = name === 'menu' ? null : await page.addStyleTag({ content: '#card, #sub, #keys { visibility: hidden !important; }' });
