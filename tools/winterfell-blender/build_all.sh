@@ -5,7 +5,8 @@
 #   DEVICE=cpu ./build_all.sh      # CPU (faster than an integrated GPU)
 #   BLENDER=/path/to/blender ./build_all.sh
 #
-# Needs the site built (_site/) and `npm install` done in ../winterfell-e2e (for export_world.js's Playwright).
+# Needs the site built (_site/) and `npm install` done in ../winterfell-e2e (for export_world.js's Playwright),
+# and network access to api.polyhaven.com for the props (downloads are kept in build/polyhaven/).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WF="$HERE/../../winterfell"
@@ -34,6 +35,9 @@ echo "==> lightmaps";        run bake_lightmaps.py build/world.json "$WF/lightma
 echo "==> sky panorama";     run render_sky.py build/world.json "$WF/sky"
 echo "==> tiling materials"; run bake_materials.py "$WF/textures"
 echo "==> weirwood";         run make_weirwood.py "$WF/models"
+echo "==> props (Poly Haven)"; node fetch_polyhaven.js build/polyhaven
+run make_props.py build/polyhaven "$WF/models/props"
+echo "==> weapons and hands"; run make_weapons.py build/polyhaven "$WF/models/weapons"
 echo
 echo "Done. New or renamed files must be added to PRECACHE_URLS in winterfell/sw.js (the e2e assets spec checks),"
 echo "and SW_VERSION (winterfell/index.html) and CACHE_VERSION (winterfell/sw.js) bumped together."

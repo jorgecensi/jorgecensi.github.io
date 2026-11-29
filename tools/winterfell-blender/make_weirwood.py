@@ -26,7 +26,8 @@ import numpy as np
 from mathutils import Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from wf_common import box_down, image_array, link, log, node, save_webp, save_webp_raw, script_args, setup_cycles, use_nodes  # noqa: E402
+from wf_common import (box_down, export, gltf_material, image_array, link, log, node, save_webp, save_webp_raw,  # noqa: E402
+                       script_args, setup_cycles, tri_count, use_nodes)
 
 pos, opt = script_args()
 OUT = os.path.abspath(pos[0] if pos else '../../winterfell/models')
@@ -384,47 +385,6 @@ def bake_trunk(high, low, size):
     return albedo, normal
 
 
-def gltf_material(name, base_path, normal_path=None, alpha=False):
-    m = bpy.data.materials.new(name)
-    use_nodes(m)
-    nt = m.node_tree
-    nt.nodes.clear()
-    out = node(nt, 'ShaderNodeOutputMaterial')
-    bsdf = node(nt, 'ShaderNodeBsdfPrincipled', Roughness=0.85 if not alpha else 0.7)
-    bsdf.inputs['Metallic'].default_value = 0.0
-    link(nt, (bsdf, 0), (out, 'Surface'))
-    tex = node(nt, 'ShaderNodeTexImage')
-    tex.image = bpy.data.images.load(base_path)
-    link(nt, (tex, 'Color'), (bsdf, 'Base Color'))
-    if alpha:
-        link(nt, (tex, 'Alpha'), (bsdf, 'Alpha'))
-        try:
-            m.blend_method = 'CLIP'      # the game alpha-tests the leaves whatever the exporter writes
-        except (AttributeError, TypeError):
-            pass
-    if normal_path:
-        nt_img = node(nt, 'ShaderNodeTexImage')
-        nt_img.image = bpy.data.images.load(normal_path)
-        nt_img.image.colorspace_settings.name = 'Non-Color'
-        nm = node(nt, 'ShaderNodeNormalMap')
-        link(nt, (nt_img, 'Color'), (nm, 'Color'))
-        link(nt, (nm, 'Normal'), (bsdf, 'Normal'))
-    return m
-
-
-def export(path, objs):
-    for o in bpy.context.scene.objects:
-        o.select_set(o in objs)
-    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_image_format='WEBP',
-                              export_yup=True, export_apply=True, export_texcoords=True, export_normals=True,
-                              export_tangents=False, export_materials='EXPORT', export_animations=False)
-    log('weirwood', os.path.basename(path), f'{os.path.getsize(path) / 1024:.0f} KB')
-
-
-def tri_count(ob):
-    return sum(len(p.vertices) - 2 for p in ob.data.polygons)
-
-
 def main():
     t0 = time.time()
     sc = setup_cycles(DEVICE, 'weirwood')
@@ -472,7 +432,7 @@ def main():
         lv = leaf_cards(tips, 520 if not tag else 300, R)
         lv.name = 'leaves'
         lv.data.materials.append(gltf_material('leaves' + tag, os.path.join(BUILD, f'leaves{tag}.webp'), alpha=True))
-        export(os.path.join(OUT, f'weirwood{tag}.glb'), [tr, lv])
+        export(os.path.join(OUT, f'weirwood{tag}.glb'), [tr, lv], 'weirwood')
         bpy.data.objects.remove(tr)
         bpy.data.objects.remove(lv)
     log('weirwood', f'done in {time.time() - t0:.0f}s ->', OUT)
