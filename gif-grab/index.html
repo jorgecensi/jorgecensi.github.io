@@ -182,6 +182,8 @@ permalink: /gif-grab/
         .result h3 { margin: 0 0 8px; font-size: 0.95rem; }
         .result .preview { background: repeating-conic-gradient(#222 0 25%, #2b2b2b 0 50%) 0 0 / 16px 16px; }
 
+        .save-all { margin: 0 0 14px; }   /* the first .media below draws the divider */
+        .save-all .warn { margin-bottom: 0; }
         .warn { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
 
         .guide { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); font-size: 0.92rem; }
@@ -255,6 +257,7 @@ permalink: /gif-grab/
                 <summary>How it works</summary>
                 <p>X stores every GIF as a short silent MP4 video. <strong>Save MP4</strong> gives you that file as it is: the best quality and the smallest size, and it loops in most apps. On a phone it opens the share sheet, where <em>Save Video</em> puts it in Photos.</p>
                 <p><strong>Make .gif</strong> converts it into a real animated GIF on your device, for places that only take GIFs. A smaller size and fewer frames per second make a lighter file.</p>
+                <p>A post with several images gets <strong>Save all images</strong>: on a phone one share sheet saves them all to Photos, on a computer you get a .zip.</p>
                 <p>If a download ever fails, the card opens the steps to save the file by hand on your device.</p>
                 <p>On Android, install this app, then use <em>Share</em> on a post in the X app and pick GIF Grab.</p>
                 <p>To find the post, the link is looked up through the public FxTwitter API (or vxTwitter if that fails); nothing else leaves your device.</p>
@@ -265,7 +268,7 @@ permalink: /gif-grab/
     <div class="toast" id="toast" role="status"></div>
 
     <script>
-    const SW_VERSION = '2611192249';
+    const SW_VERSION = '2612041000';
 
     (() => {
         'use strict';
@@ -647,6 +650,56 @@ permalink: /gif-grab/
             catch (e) { if (e.name !== 'AbortError') saveBlob(blob, name); }
         }
 
+        // A store-only ZIP (images are already compressed), for "Save all" on a computer,
+        // where browsers block a burst of separate downloads.
+        const CRC_TABLE = (() => {
+            const t = new Uint32Array(256);
+            for (let n = 0; n < 256; n++) {
+                let c = n;
+                for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+                t[n] = c >>> 0;
+            }
+            return t;
+        })();
+        function crc32(data) {
+            let c = 0xFFFFFFFF;
+            for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 255] ^ (c >>> 8);
+            return (c ^ 0xFFFFFFFF) >>> 0;
+        }
+
+        async function makeZip(files) {
+            const now = new Date();
+            const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+            const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+            const enc = new TextEncoder(), parts = [], central = [];
+            let offset = 0;
+            const header = (size) => { const b = new DataView(new ArrayBuffer(size)); return b; };
+            for (const f of files) {
+                const data = new Uint8Array(await f.blob.arrayBuffer());
+                const name = enc.encode(f.name), crc = crc32(data);
+                const h = header(30);
+                h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+                h.setUint16(8, 0, true); h.setUint16(10, time, true); h.setUint16(12, date, true);
+                h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+                h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+                parts.push(h, name, data);
+                const c = header(46);
+                c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true);
+                c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, time, true);
+                c.setUint16(14, date, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true);
+                c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+                c.setUint32(42, offset, true);
+                central.push(c, name);
+                offset += 30 + name.length + data.length;
+            }
+            const cdSize = central.reduce((n, x) => n + x.byteLength, 0);
+            const end = header(22);
+            end.setUint32(0, 0x06054b50, true);
+            end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+            end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+            return new Blob([...parts, ...central, end], { type: 'application/zip' });
+        }
+
         const fmtSize = (b) => b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`;
 
         // ── UI ───────────────────────────────────────────────────────────
@@ -711,21 +764,24 @@ permalink: /gif-grab/
         function render(post) {
             const moving = post.media.filter((m) => m.kind === 'gif' || m.kind === 'video');
             const photos = post.media.filter((m) => m.kind === 'photo');
-            const shown = moving.length ? moving : photos;
+            const shown = moving.concat(photos);
             const gifs = moving.filter((m) => m.kind === 'gif').length;
+            const imgs = photos.length ? ` and ${photos.length === 1 ? 'an image' : photos.length + ' images'}` : '';
 
             if (!post.media.length) {
                 setStatus('That post has no GIF, video or image.', 'error');
                 return;
             }
             setStatus(moving.length
-                ? (gifs ? `Found ${gifs === 1 ? 'a GIF' : gifs + ' GIFs'}${moving.length > gifs ? ' and a video' : ''}.` : `No GIF here, but found ${moving.length === 1 ? 'a video' : moving.length + ' videos'}.`)
+                ? (gifs ? `Found ${gifs === 1 ? 'a GIF' : gifs + ' GIFs'}${moving.length > gifs ? (imgs ? ', a video' : ' and a video') : ''}${imgs}.` : `No GIF here, but found ${moving.length === 1 ? 'a video' : moving.length + ' videos'}${imgs}.`)
                 : `No GIF in that post. It has ${photos.length === 1 ? 'an image' : photos.length + ' images'} you can save.`, moving.length ? 'ok' : '');
 
             const card = el('article', { class: 'card', 'data-post': post.id },
                 el('div', { class: 'post-meta' },
                     el('div', { class: 'who' }, post.name || 'Post', ' ', post.handle ? el('span', { text: '@' + post.handle }) : null),
                     post.text ? el('div', { class: 'text', text: post.text }) : null));
+            shown.forEach((m, i) => { m.name = baseName(post, i, shown.length); });
+            if (photos.length > 1) card.append(saveAllBar(post, photos));
             shown.forEach((m, i) => card.append(mediaBlock(post, m, i, shown.length)));
             results.replaceChildren(card);
         }
@@ -823,6 +879,55 @@ permalink: /gif-grab/
             setTimeout(() => { btn.textContent = '🔗 Copy link'; }, 2000);
         }
 
+        const extOf = (blob) => (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+
+        // "Save all": every image of the post at once. Phones get one share sheet with all
+        // the files (iPhone offers "Save N Images" to Photos); computers get a .zip.
+        // Sharing must start inside the tap, so the button waits until every image is here.
+        function saveAllBar(post, photos) {
+            const n = photos.length;
+            const btn = el('button', { type: 'button', class: 'primary', 'data-act': 'save-all', disabled: true, text: `Loading ${n} images…` });
+            const note = el('p', { class: 'warn', 'data-save-all-note': true, hidden: true });
+            const bar = el('div', { class: 'save-all' }, el('div', { class: 'actions', style: 'margin-top: 0' }, btn), note);
+            let ready = [];
+            Promise.allSettled(photos.map((m) => fetchBlob(m))).then((res) => {
+                ready = photos.filter((m, i) => res[i].status === 'fulfilled');
+                const failed = n - ready.length;
+                if (!ready.length) {
+                    btn.textContent = 'Couldn’t load the images';
+                    note.textContent = 'Save each image from its own card below.';
+                    note.hidden = false;
+                    return;
+                }
+                btn.disabled = false;
+                btn.textContent = `⬇ Save all ${ready.length} images`;
+                if (failed) {
+                    note.textContent = `${failed === 1 ? 'One image' : failed + ' images'} couldn’t be loaded; save ${failed === 1 ? 'it' : 'them'} from ${failed === 1 ? 'its card' : 'their cards'} below.`;
+                    note.hidden = false;
+                }
+            });
+            btn.addEventListener('click', async () => {
+                const files = ready.map((m) => new File([m.blob], `${m.name}.${extOf(m.blob)}`, { type: m.blob.type }));
+                if (PLATFORM !== 'desktop') {
+                    let ok = false;
+                    try { ok = !!(navigator.canShare && navigator.canShare({ files })); } catch (e) { ok = false; }
+                    if (ok) {
+                        try { await navigator.share({ files }); return; }
+                        catch (e) { if (e.name === 'AbortError') return; }
+                    }
+                }
+                btn.disabled = true;
+                try {
+                    const zip = await makeZip(files.map((f) => ({ name: f.name, blob: f })));
+                    const who = (post.handle || 'x').replace(/[^\w-]/g, '');
+                    saveBlob(zip, `${who}-${post.id}-images.zip`);
+                } finally {
+                    btn.disabled = false;
+                }
+            });
+            return bar;
+        }
+
         function baseName(post, i, total) {
             const who = (post.handle || 'x').replace(/[^\w-]/g, '');
             return `${who}-${post.id}${total > 1 ? '-' + (i + 1) : ''}`;
@@ -875,8 +980,7 @@ permalink: /gif-grab/
                     save.disabled = true;
                     try {
                         const blob = m.blob || await fetchBlob(m);
-                        const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
-                        await deliver(m, `${name}.${ext}`);
+                        await deliver(m, `${name}.${extOf(blob)}`);
                     } catch (e) { manual.failed(e); }
                     finally { save.disabled = false; }
                 });
@@ -1003,7 +1107,7 @@ permalink: /gif-grab/
         }
 
         if (qs.has('debug')) {
-            window.__gifGrab = { state, parseId, fromFx, fromVx, lookup, go, photoUrl, makeGif, medianCut, GifEncoder, platform: PLATFORM, SOURCES };
+            window.__gifGrab = { state, parseId, fromFx, fromVx, lookup, go, photoUrl, makeGif, makeZip, crc32, medianCut, GifEncoder, platform: PLATFORM, SOURCES };
         }
     })();
 

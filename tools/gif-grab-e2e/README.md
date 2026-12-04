@@ -25,6 +25,9 @@ with Playwright routes, so the specs don't depend on X:
   **Like the real host, it answers 403 to any request that carries a Referer**, and
   records it in `referers`; the smoke spec asserts that list stays empty. A URL
   containing `Blocked` is aborted, which opens the save-by-hand panel.
+- `pbs.twimg.com` serves a 1×1 PNG; a URL containing `Missing` gets a 404 (one image of a "Save all" failing).
+  The zip from "Save all" is checked with Python's `zipfile` (names and every CRC); the phone path stubs
+  `navigator.share`/`canShare` with `ctx.addInitScript` and checks the files it was handed.
 - `launch({ ua })` sets the user agent (`ios`, `iosChrome`, `android`), which is how
   the specs check each device's save-by-hand steps.
 - **Routes can't test CORS**: Playwright makes fulfilled responses pass CORS whatever
@@ -62,6 +65,6 @@ fast motion can push the per-frame maximum past the threshold, because ffmpeg's
 
 `?debug=1` exposes `window.__gifGrab`: `state` (`post`, `busy`, `lastGif`,
 `lastGifInfo`), `parseId()`, `fromFx()`, `fromVx()`, `lookup()`, `go()`,
-`photoUrl()`, `makeGif(src, { width, fps, maxSecs, tol }, onProgress, signal)`,
+`photoUrl()`, `makeZip(files)`, `crc32()`, `makeGif(src, { width, fps, maxSecs, tol }, onProgress, signal)`,
 `medianCut()`, `GifEncoder`, `platform`, `SOURCES`. `?platform=ios|android|desktop`
 forces the save-by-hand steps.
