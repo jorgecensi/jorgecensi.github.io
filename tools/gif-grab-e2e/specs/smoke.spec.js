@@ -129,7 +129,47 @@ const { launch, assert, fxPost, fxGif, CLIP, VIDEO_URL, PHOTO_URL } = require('.
     const [pic] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="save-photo"]')]);
     assert(pic.suggestedFilename() === 'tester-1790000000000000004.png', 'photo name ' + pic.suggestedFilename());
     assert(!(await page.$('[data-act="open-video"]')), 'no open-video on photos');
+    assert(!(await page.$('[data-act="save-all"]')), 'no save-all for a single image');
     console.log('ok photo post');
+
+    // ── Several images → Save all as one .zip on a computer ──
+    const pics = (names) => names.map((n) => ({ type: 'photo', url: `https://pbs.twimg.com/media/${n}.jpg`, width: 1, height: 1 }));
+    api.fx = (id) => ({ status: 200, body: fxPost(id, pics(['PicA', 'PicB', 'PicC'])) });
+    await submit('https://x.com/tester/status/1790000000000000009');
+    await waitStatus(/It has 3 images/);
+    await page.waitForSelector('[data-act="save-all"]:not([disabled])');
+    assert(/Save all 3 images/.test(await page.textContent('[data-act="save-all"]')), 'save-all label');
+    await noHScroll();
+    await shot('save-all');
+    const [zip] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="save-all"]')]);
+    assert(zip.suggestedFilename() === 'tester-1790000000000000009-images.zip', 'zip name ' + zip.suggestedFilename());
+    const zipPath = path.join(os.tmpdir(), `gg-${process.pid}.zip`);
+    await zip.saveAs(zipPath);
+    // Python's zipfile checks the headers and every CRC.
+    const z = JSON.parse(execFileSync('python3', ['-I', '-c',
+      'import json,sys,zipfile\nz=zipfile.ZipFile(sys.argv[1])\nprint(json.dumps({"bad":z.testzip(),"names":z.namelist(),"sizes":[i.file_size for i in z.infolist()]}))',
+      zipPath]).toString());
+    assert(z.bad === null, 'zip CRC check failed on ' + z.bad);
+    assert(JSON.stringify(z.names) === JSON.stringify(['tester-1790000000000000009-1.png', 'tester-1790000000000000009-2.png', 'tester-1790000000000000009-3.png']), 'zip names ' + z.names);
+    assert(z.sizes.every((n) => n === 70), 'zip entry sizes ' + z.sizes);
+    console.log('ok save all (zip)');
+
+    // ── One image fails to load: Save all takes the rest and says so ──
+    api.fx = (id) => ({ status: 200, body: fxPost(id, pics(['PicD', 'Missing1', 'PicE'])) });
+    await submit('https://x.com/tester/status/1790000000000000010');
+    await page.waitForSelector('[data-act="save-all"]:not([disabled])');
+    assert(/Save all 2 images/.test(await page.textContent('[data-act="save-all"]')), 'save-all skips the failed image');
+    assert(/One image couldn’t be loaded/.test(await page.textContent('[data-save-all-note]')), 'failed-image note');
+    console.log('ok save all with a failed image');
+
+    // ── A GIF post with images shows both ──
+    api.fx = (id) => ({ status: 200, body: fxPost(id, [{ type: 'gif', url: VIDEO_URL, width: 320, height: 180 }].concat(pics(['PicF', 'PicG']))) });
+    await submit('https://x.com/tester/status/1790000000000000011');
+    await waitStatus(/Found a GIF and 2 images/);
+    assert((await page.$$('.media')).length === 3, 'gif and both images shown');
+    await page.waitForSelector('[data-act="save-all"]:not([disabled])');
+    assert(/Save all 2 images/.test(await page.textContent('[data-act="save-all"]')), 'save-all counts only images');
+    console.log('ok mixed post');
 
     // ── Text-only post ──
     api.fx = (id) => ({ status: 200, body: fxPost(id, []) });
@@ -171,6 +211,31 @@ const { launch, assert, fxPost, fxGif, CLIP, VIDEO_URL, PHOTO_URL } = require('.
       await d.noHScroll();
       await d.shot('guide-' + ua);
       console.log('ok steps', ua);
+    } finally {
+      await d.browser.close();
+    }
+  }
+  // ── Save all on a phone: one share sheet with every image ──
+  {
+    const d = await launch({ ua: 'ios' });
+    try {
+      await d.ctx.addInitScript(() => {
+        window.__shared = null;
+        navigator.canShare = (data) => !!(data && data.files && data.files.length);
+        navigator.share = async (data) => { window.__shared = data.files.map((f) => f.name + ':' + f.type + ':' + f.size); };
+      });
+      d.api.fx = (id) => ({ status: 200, body: fxPost(id, ['PicH', 'PicI', 'PicJ', 'PicK'].map((n) => ({ type: 'photo', url: `https://pbs.twimg.com/media/${n}.jpg`, width: 1, height: 1 }))) });
+      await d.open();
+      await d.submit('https://x.com/tester/status/1790000000000000012');
+      await d.page.waitForSelector('[data-act="save-all"]:not([disabled])');
+      let downloaded = false;
+      d.page.on('download', () => { downloaded = true; });
+      await d.page.click('[data-act="save-all"]');
+      await d.page.waitForFunction(() => window.__shared, null, { timeout: 5000 });
+      const shared = await d.ev(() => window.__shared);
+      assert(shared.length === 4 && shared.every((s, i) => s === `tester-1790000000000000012-${i + 1}.png:image/png:70`), 'shared files ' + JSON.stringify(shared));
+      assert(!downloaded, 'no zip on a phone that can share');
+      console.log('ok save all (share sheet)');
     } finally {
       await d.browser.close();
     }

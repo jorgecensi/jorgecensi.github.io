@@ -70,6 +70,7 @@ async function launch({ ua } = {}) {
   });
   await ctx.route('https://pbs.twimg.com/**', (route) => {
     calls.push('photo');
+    if (/Missing/.test(route.request().url())) return route.fulfill({ status: 404, body: '' });
     route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: PNG_1PX });
   });
 
