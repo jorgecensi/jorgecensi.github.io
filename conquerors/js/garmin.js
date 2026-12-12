@@ -3,8 +3,8 @@
 // so the browser keeps just a session token for that server; Garmin keys never reach the app.
 import { prefs } from './store.js';
 
-// URL of the deployed Worker. Empty = "Connect with Garmin" is hidden.
-const GARMIN_SERVER = '';
+// URL of the deployed Worker. Empty = the welcome screen shows "Garmin · coming soon".
+const GARMIN_SERVER = 'https://conquerors-garmin.jorgecensi.workers.dev';
 
 export class GarminError extends Error {
   constructor(message, kind = 'error') {
