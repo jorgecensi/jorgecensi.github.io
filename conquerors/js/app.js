@@ -3,7 +3,8 @@ import {
   computeConquest, level, achievements, newTilesSince, nearestFrontier, squareQuest, districtQuests, XP,
 } from './engine.js';
 import { demoActivities, DEMO_CENTER } from './demo.js';
-import { loadActivities, saveActivities, clearActivities, prefs } from './store.js';
+import { loadActivities, saveActivities, clearActivities, loadImported, saveImported, clearImported, prefs } from './store.js';
+import { importFiles, addImported, mergeImported } from './importer.js';
 import * as strava from './strava.js';
 import * as garmin from './garmin.js';
 import { createMap, heatColor, HEAT_LEGEND } from './map.js';
@@ -22,6 +23,9 @@ const categoryOf = (sportType) => (CATEGORIES.find((c) => c.types.includes(sport
 const state = {
   session: 'signedOut',
   activities: [],
+  imported: [], // from files (Settings → Import); synced copies of the same workout win
+  importing: false,
+  importProgress: 0,
   conquest: null,
   tab: 'map',
   layers: { tiles: true, routes: true, frontier: true },
@@ -77,7 +81,7 @@ function updateMap() {
 // ---------- Game state ----------
 
 function recompute() {
-  const input = state.activities.filter((a) => state.categories.has(categoryOf(a.sportType)));
+  const input = mergeImported(state.activities, state.imported).filter((a) => state.categories.has(categoryOf(a.sportType)));
   state.conquest = computeConquest(input);
   render();
 }
@@ -245,11 +249,10 @@ function settingsHTML() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const account = connected()
     ? `<div class="row static"><span class="grow">${sourceName()}</span><span class="muted">${state.session === 'strava' && athlete ? esc(athlete.firstname || 'Connected') : 'Connected'}</span></div>
-       <div class="row static"><span class="grow">Activities</span><span class="muted">${fmt(state.activities.length)}</span></div>
+       <div class="row static"><span class="grow">Activities</span><span class="muted">${fmt(state.activities.length)}${state.imported.length ? ` + ${fmt(state.imported.length)} imported` : ''}</span></div>
        <div class="row static"><span class="grow">Last sync</span><span class="muted">${lastSync ? relativeTime(lastSync) : 'Never'}</span></div>
        <button class="row link" data-action="sync" ${state.syncing ? 'disabled' : ''}>Sync now</button>
-       <button class="row link" data-action="full-sync" ${state.syncing ? 'disabled' : ''}>Re-download all activities</button>
-       ${state.session === 'garmin' ? '<button class="row link" data-action="garmin-history">Ask Garmin for 5 years of history</button>' : ''}`
+       <button class="row link" data-action="full-sync" ${state.syncing ? 'disabled' : ''}>Re-download all activities</button>`
     : `<div class="row static"><span class="grow">Mode</span><span class="muted">Demo city</span></div>
        <p class="footnote inset">You're exploring generated routes. Exit the demo to connect your own Strava or Garmin account.</p>`;
 
@@ -257,6 +260,7 @@ function settingsHTML() {
     ${standalone ? '' : `<section class="card install"><h3>📲 Install on your phone</h3>
       <p class="muted">On iPhone, tap <b>Share</b> → <b>Add to Home Screen</b>. On Android, use the browser menu → <b>Install app</b>.</p></section>`}
     <h2>Account</h2><section class="card list">${account}</section>
+    ${connected() ? importHTML() : ''}
     <h2>Activities that conquer</h2><section class="card list">
       ${CATEGORIES.map((cat) => `<label class="row"><span class="grow">${cat.icon} ${cat.title}</span>
         <input type="checkbox" class="switch" data-category="${cat.id}" ${state.categories.has(cat.id) ? 'checked' : ''}></label>`).join('')}
@@ -276,6 +280,15 @@ function settingsHTML() {
     ${state.session === 'strava' ? '<section class="card list"><button class="row link" data-action="credentials">Change Strava API credentials</button></section>' : ''}
     <section class="card list"><button class="row danger" data-action="sign-out">${connected() ? `Disconnect ${sourceName()}` : 'Exit demo'}</button></section>
     <p class="footnote center">Activity data ${state.session === 'garmin' ? 'from Garmin Connect' : 'powered by Strava'} · Map © OpenStreetMap, OpenFreeMap · <a href="privacy.html">Privacy</a></p>`;
+}
+
+function importHTML() {
+  const label = state.importing ? `Importing… ${fmt(state.importProgress)} files read` : 'Import past activities';
+  return `<h2>Past activities</h2><section class="card list">
+      <button class="row link" data-action="import" ${state.importing ? 'disabled' : ''}>${label}</button>
+      ${state.imported.length ? `<button class="row danger" data-action="clear-imported" ${state.importing ? 'disabled' : ''}>Remove imported activities</button>` : ''}
+    </section>
+    <p class="footnote">${state.session === 'garmin' ? 'Garmin only sends activities recorded after you connect. ' : ''}Add older ones from files: FIT, GPX or TCX, or the whole zip from Garmin Connect (Account → Data Management → Export Your Data). On garmin.com you can also open an activity and choose Export Original. Files are read on this device and never uploaded.</p>`;
 }
 
 // ---------- Tile sheet ----------
@@ -441,7 +454,7 @@ async function sync(full = false, { quiet = false } = {}) {
     prefs.set('lastSync', Date.now());
     if (fetched.length && !failed) toast(`Synced ${fetched.length} new activit${fetched.length === 1 ? 'y' : 'ies'}.`);
     else if (!failed && !quiet && state.session === 'garmin' && !state.activities.length) {
-      toast('No Garmin activities yet. Garmin sends your history in the background — it can take a while.');
+      toast('No new Garmin activities yet. They arrive a few minutes after your watch syncs to Garmin Connect. For older ones, use Import in Settings.');
     }
   }
   recompute();
@@ -453,7 +466,8 @@ async function signOut() {
   prefs.set('demo', false);
   prefs.set('lastSync', null);
   await clearActivities().catch(() => {});
-  Object.assign(state, { session: 'signedOut', activities: [], highlighted: new Set(), tab: 'map' });
+  await clearImported().catch(() => {});
+  Object.assign(state, { session: 'signedOut', activities: [], imported: [], highlighted: new Set(), tab: 'map' });
   didInitialFit = false;
   recompute();
   showWelcome();
@@ -467,22 +481,27 @@ function startDemo() {
   recompute();
 }
 
-async function requestGarminHistory() {
+async function runImport(files) {
+  if (!files.length || state.importing) return;
+  state.importing = true;
+  state.importProgress = 0;
+  render();
   try {
-    await garmin.requestHistory(5 * 365);
-    toast('Asked Garmin for your last 5 years. Activities arrive over the next minutes — sync again later.');
-  } catch (error) {
-    toast(error.message);
+    const { activities, skipped } = await importFiles(files, (done) => {
+      state.importProgress = done;
+      if (state.tab === 'settings') renderPanel();
+    });
+    const { list, added } = addImported(state.imported, activities);
+    state.imported = list;
+    await saveImported(list).catch(() => {});
+    const repeats = activities.length - added;
+    const notes = [repeats && `${fmt(repeats)} already on your map`, skipped && `${fmt(skipped)} file${skipped === 1 ? '' : 's'} without an outdoor GPS route`].filter(Boolean);
+    toast(`Imported ${fmt(added)} activit${added === 1 ? 'y' : 'ies'}${notes.length ? ` (${notes.join(', ')} skipped)` : ''}.`);
+  } catch {
+    toast("Couldn't read that file. Choose FIT, GPX or TCX files, or the zip from Garmin Connect's export.");
   }
-}
-
-/** Garmin delivers history in the background after connecting, so check back a few times. */
-function followGarminHistory() {
-  let checks = 0;
-  const timer = setInterval(() => {
-    if (state.session !== 'garmin' || ++checks > 10) return clearInterval(timer);
-    sync(false, { quiet: true });
-  }, 60 * 1000);
+  state.importing = false;
+  recompute();
 }
 
 function connect() {
@@ -507,7 +526,14 @@ document.addEventListener('click', (event) => {
   else if (action === 'demo') startDemo();
   else if (action === 'connect') connect();
   else if (action === 'connect-garmin') garmin.beginAuthorization();
-  else if (action === 'garmin-history') requestGarminHistory();
+  else if (action === 'import') $('#import-input').click();
+  else if (action === 'clear-imported') {
+    if (confirm(`Remove the ${fmt(state.imported.length)} imported activities from this device?`)) {
+      state.imported = [];
+      clearImported().catch(() => {});
+      recompute();
+    }
+  }
   else if (action === 'credentials') showSetup();
   else if (action === 'close-setup') { $('#setup').hidden = true; if (state.session !== 'signedOut') hideWelcome(); }
   else if (action === 'close-sheet') closeSheet();
@@ -535,6 +561,9 @@ document.addEventListener('change', (event) => {
   } else if (input.dataset.layer) {
     state.layers[input.dataset.layer] = input.checked;
     updateMap();
+  } else if (input.id === 'import-input') {
+    runImport([...input.files]);
+    input.value = '';
   }
 });
 
@@ -572,10 +601,10 @@ async function start() {
     state.session = 'garmin';
     prefs.set('demo', false);
     state.activities = garminConnected ? [] : await loadActivities().catch(() => []);
+    state.imported = await loadImported().catch(() => []);
     if (garminConnected) {
       await clearActivities().catch(() => {});
-      toast('Garmin connected! Your history is on its way — it can take a few minutes to appear.');
-      followGarminHistory();
+      toast('Garmin connected! New activities appear a few minutes after your watch syncs. To add older ones, use Import in Settings.');
     }
     hideWelcome();
     recompute();
@@ -585,6 +614,7 @@ async function start() {
     state.session = 'strava';
     prefs.set('demo', false);
     state.activities = justConnected ? [] : await loadActivities().catch(() => []);
+    state.imported = await loadImported().catch(() => []);
     if (justConnected) await clearActivities().catch(() => {});
     hideWelcome();
     recompute();
