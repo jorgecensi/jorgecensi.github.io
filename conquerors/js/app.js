@@ -322,7 +322,9 @@ function showWelcome() {
   $('#welcome').hidden = false;
   $('#welcome-actions').innerHTML = `
     <button class="strava" data-action="connect">Connect with Strava</button>
-    ${garmin.available() ? '<button class="garmin" data-action="connect-garmin">Connect with Garmin</button>' : ''}
+    ${garmin.available()
+      ? '<button class="garmin" data-action="connect-garmin">Connect with Garmin</button>'
+      : '<button class="garmin" disabled>Garmin · coming soon</button>'}
     <button class="ghost" data-action="demo">Explore the demo city</button>`;
   $('#setup').hidden = true;
   fillSetup();
