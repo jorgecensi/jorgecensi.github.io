@@ -1,5 +1,5 @@
 // Offline support: the app shell is cached on install; map data is cached as you browse.
-const CACHE_VERSION = '2612121224';
+const CACHE_VERSION = '2612121246';
 const SHELL = `conquerors-shell-${CACHE_VERSION}`;
 // The map comes from OpenFreeMap. Its tiles, fonts and sprites sit under versioned paths and never change;
 // the style and the tile index (/planet) do change, so those are fetched fresh when online.
