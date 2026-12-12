@@ -287,3 +287,4 @@ button.ghost { width: 100%; padding: 12px; font-weight: 600; color: var(--text);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
   font-size: 14px;
 }
+button.garmin { width: 100%; padding: 16px; border-radius: 14px; background: #fff; color: #111; font-weight: 700; font-size: 17px; }

@@ -5,6 +5,7 @@ import {
 import { demoActivities, DEMO_CENTER } from './demo.js';
 import { loadActivities, saveActivities, clearActivities, prefs } from './store.js';
 import * as strava from './strava.js';
+import * as garmin from './garmin.js';
 import { createMap, heatColor, HEAT_LEGEND } from './map.js';
 
 // ---------- State ----------
@@ -35,6 +36,8 @@ const state = {
 const $ = (selector) => document.querySelector(selector);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmt = (n) => Math.round(n).toLocaleString();
+const connected = () => state.session === 'strava' || state.session === 'garmin';
+const sourceName = () => (state.session === 'garmin' ? 'Garmin' : 'Strava');
 
 function formatDistance(meters) {
   const km = meters >= 1000;
@@ -86,7 +89,7 @@ function render() {
   updateMap();
   $('#highlight-chip').hidden = state.highlighted.size === 0;
   $('#highlight-chip').textContent = `✕ ${state.highlighted.size} target tile${state.highlighted.size === 1 ? '' : 's'}`;
-  $('#sync-button').hidden = state.session !== 'strava';
+  $('#sync-button').hidden = !connected();
   $('#sync-button').classList.toggle('spinning', state.syncing);
   $('#sync-status').hidden = !state.syncing;
   $('#sync-status').textContent = `Syncing… ${state.synced} activities`;
@@ -136,7 +139,7 @@ function questsHTML() {
     </section>`;
 
   if (!c.owned.size) {
-    html += `<section class="card empty"><h3>No territory yet</h3><p class="muted">Record an outdoor activity on Strava and sync to claim your first tiles.</p></section>`;
+    html += `<section class="card empty"><h3>No territory yet</h3><p class="muted">${state.session === 'garmin' ? 'Record an outdoor activity on your Garmin. It reaches Conquerors a few minutes after it syncs to Garmin Connect.' : 'Record an outdoor activity on Strava and sync to claim your first tiles.'}</p></section>`;
   }
 
   if (origin && c.frontier.size) {
@@ -196,8 +199,9 @@ function statsHTML() {
   const c = state.conquest;
   const lv = level(c.xp);
   const athlete = (strava.token() || {}).athlete;
-  const name = state.session === 'demo' ? 'Demo Commander' : athlete ? [athlete.firstname, athlete.lastname].filter(Boolean).map(esc).join(' ') : 'Strava athlete';
-  const sub = state.session === 'demo' ? 'Exploring the demo city' : esc((athlete && athlete.city) || 'Connected to Strava');
+  const name = state.session === 'demo' ? 'Demo Commander' : state.session === 'garmin' ? 'Garmin athlete'
+    : athlete ? [athlete.firstname, athlete.lastname].filter(Boolean).map(esc).join(' ') : 'Strava athlete';
+  const sub = state.session === 'demo' ? 'Exploring the demo city' : state.session === 'garmin' ? 'Connected to Garmin Connect' : esc((athlete && athlete.city) || 'Connected to Strava');
   const avatar = athlete && /^https:\/\//.test(athlete.profile || '') ? `<img src="${esc(athlete.profile)}" alt="">` : '<span>👤</span>';
   const sq = c.square ? c.square.size : 0;
   const max = Math.max(1, ...c.monthly.map((m) => m.count));
@@ -239,14 +243,15 @@ function settingsHTML() {
   const lastSync = prefs.get('lastSync');
   const athlete = (strava.token() || {}).athlete;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const account = state.session === 'strava'
-    ? `<div class="row static"><span class="grow">Strava</span><span class="muted">${athlete ? esc(athlete.firstname || 'Connected') : 'Connected'}</span></div>
+  const account = connected()
+    ? `<div class="row static"><span class="grow">${sourceName()}</span><span class="muted">${state.session === 'strava' && athlete ? esc(athlete.firstname || 'Connected') : 'Connected'}</span></div>
        <div class="row static"><span class="grow">Activities</span><span class="muted">${fmt(state.activities.length)}</span></div>
        <div class="row static"><span class="grow">Last sync</span><span class="muted">${lastSync ? relativeTime(lastSync) : 'Never'}</span></div>
        <button class="row link" data-action="sync" ${state.syncing ? 'disabled' : ''}>Sync now</button>
-       <button class="row link" data-action="full-sync" ${state.syncing ? 'disabled' : ''}>Re-download all activities</button>`
+       <button class="row link" data-action="full-sync" ${state.syncing ? 'disabled' : ''}>Re-download all activities</button>
+       ${state.session === 'garmin' ? '<button class="row link" data-action="garmin-history">Ask Garmin for 5 years of history</button>' : ''}`
     : `<div class="row static"><span class="grow">Mode</span><span class="muted">Demo city</span></div>
-       <p class="footnote inset">You're exploring generated routes. Exit the demo to connect your own Strava account.</p>`;
+       <p class="footnote inset">You're exploring generated routes. Exit the demo to connect your own Strava or Garmin account.</p>`;
 
   return `<h1>Settings</h1>
     ${standalone ? '' : `<section class="card install"><h3>📲 Install on your phone</h3>
@@ -269,8 +274,8 @@ function settingsHTML() {
       <p>⭐ Conquer half of a district's ${DISTRICT_TILES} tiles to dominate it (+${fmt(XP.district)} XP).</p>
     </section>
     ${state.session === 'strava' ? '<section class="card list"><button class="row link" data-action="credentials">Change Strava API credentials</button></section>' : ''}
-    <section class="card list"><button class="row danger" data-action="sign-out">${state.session === 'strava' ? 'Disconnect Strava' : 'Exit demo'}</button></section>
-    <p class="footnote center">Activity data powered by Strava · Map © OpenStreetMap, CARTO</p>`;
+    <section class="card list"><button class="row danger" data-action="sign-out">${connected() ? `Disconnect ${sourceName()}` : 'Exit demo'}</button></section>
+    <p class="footnote center">Activity data ${state.session === 'garmin' ? 'from Garmin Connect' : 'powered by Strava'} · Map © OpenStreetMap, CARTO</p>`;
 }
 
 // ---------- Tile sheet ----------
@@ -317,6 +322,7 @@ function showWelcome() {
   $('#welcome').hidden = false;
   $('#welcome-actions').innerHTML = `
     <button class="strava" data-action="connect">Connect with Strava</button>
+    ${garmin.available() ? '<button class="garmin" data-action="connect-garmin">Connect with Garmin</button>' : ''}
     <button class="ghost" data-action="demo">Explore the demo city</button>`;
   $('#setup').hidden = true;
   fillSetup();
@@ -383,21 +389,35 @@ function locate({ focus = true } = {}) {
   }, () => toast('Couldn’t get your location. Check the browser’s location permission.'), { timeout: 10000 });
 }
 
-async function sync(full = false) {
-  if (state.session !== 'strava' || state.syncing) return;
+async function sync(full = false, { quiet = false } = {}) {
+  if (!connected() || state.syncing) return;
   state.syncing = true;
   state.synced = 0;
   render();
-  const after = full || !state.activities.length ? null : Math.max(...state.activities.map((a) => a.startDate));
   const fetched = [];
   let failed = false;
   try {
-    for (let page = 1; ; page++) {
-      const result = await strava.activitiesPage(page, after);
-      fetched.push(...result.activities);
-      state.synced += result.rawCount;
-      render();
-      if (result.rawCount < strava.PAGE_SIZE) break;
+    if (state.session === 'garmin') {
+      // The server hands out what Garmin delivered since the last sync (old activities can arrive late).
+      let cursor = full ? null : prefs.get('garminCursor');
+      for (;;) {
+        const result = await garmin.activitiesSince(cursor);
+        fetched.push(...result.activities);
+        state.synced += result.activities.length;
+        cursor = result.cursor;
+        render();
+        if (!result.hasMore) break;
+      }
+      prefs.set('garminCursor', cursor);
+    } else {
+      const after = full || !state.activities.length ? null : Math.max(...state.activities.map((a) => a.startDate));
+      for (let page = 1; ; page++) {
+        const result = await strava.activitiesPage(page, after);
+        fetched.push(...result.activities);
+        state.synced += result.rawCount;
+        render();
+        if (result.rawCount < strava.PAGE_SIZE) break;
+      }
     }
   } catch (error) {
     failed = true;
@@ -418,12 +438,16 @@ async function sync(full = false) {
     await saveActivities(state.activities).catch(() => {});
     prefs.set('lastSync', Date.now());
     if (fetched.length && !failed) toast(`Synced ${fetched.length} new activit${fetched.length === 1 ? 'y' : 'ies'}.`);
+    else if (!failed && !quiet && state.session === 'garmin' && !state.activities.length) {
+      toast('No Garmin activities yet. Garmin sends your history in the background — it can take a while.');
+    }
   }
   recompute();
 }
 
 async function signOut() {
   if (state.session === 'strava') strava.signOut();
+  if (state.session === 'garmin') garmin.signOut();
   prefs.set('demo', false);
   prefs.set('lastSync', null);
   await clearActivities().catch(() => {});
@@ -439,6 +463,24 @@ function startDemo() {
   state.activities = demoActivities();
   hideWelcome();
   recompute();
+}
+
+async function requestGarminHistory() {
+  try {
+    await garmin.requestHistory(5 * 365);
+    toast('Asked Garmin for your last 5 years. Activities arrive over the next minutes — sync again later.');
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+/** Garmin delivers history in the background after connecting, so check back a few times. */
+function followGarminHistory() {
+  let checks = 0;
+  const timer = setInterval(() => {
+    if (state.session !== 'garmin' || ++checks > 10) return clearInterval(timer);
+    sync(false, { quiet: true });
+  }, 60 * 1000);
 }
 
 function connect() {
@@ -462,6 +504,8 @@ document.addEventListener('click', (event) => {
   else if (action === 'full-sync') sync(true);
   else if (action === 'demo') startDemo();
   else if (action === 'connect') connect();
+  else if (action === 'connect-garmin') garmin.beginAuthorization();
+  else if (action === 'garmin-history') requestGarminHistory();
   else if (action === 'credentials') showSetup();
   else if (action === 'close-setup') { $('#setup').hidden = true; if (state.session !== 'signedOut') hideWelcome(); }
   else if (action === 'close-sheet') closeSheet();
@@ -470,8 +514,8 @@ document.addEventListener('click', (event) => {
     prefs.set('weeklyGoal', state.weeklyGoal);
     render();
   } else if (action === 'sign-out') {
-    const message = state.session === 'strava'
-      ? 'Disconnect Strava? Your conquered map will be removed from this device.'
+    const message = connected()
+      ? `Disconnect ${sourceName()}? Your conquered map will be removed from this device.`
       : 'Exit the demo city?';
     if (confirm(message)) signOut();
   } else if (action === 'toggle-layers') {
@@ -508,13 +552,34 @@ $('#setup').addEventListener('submit', (event) => {
 
 async function start() {
   let justConnected = false;
+  let garminConnected = false;
+  try {
+    garminConnected = garmin.completeAuthorization();
+    if (garminConnected) strava.signOut();
+  } catch (error) {
+    toast(error.message);
+  }
   try {
     justConnected = await strava.completeAuthorization();
+    if (justConnected) garmin.signOut();
   } catch (error) {
     toast(error.message);
   }
 
-  if (strava.token()) {
+  if (garmin.token()) {
+    state.session = 'garmin';
+    prefs.set('demo', false);
+    state.activities = garminConnected ? [] : await loadActivities().catch(() => []);
+    if (garminConnected) {
+      await clearActivities().catch(() => {});
+      toast('Garmin connected! Your history is on its way — it can take a few minutes to appear.');
+      followGarminHistory();
+    }
+    hideWelcome();
+    recompute();
+    const lastSync = prefs.get('lastSync', 0);
+    if (garminConnected || Date.now() - lastSync > 30 * 60 * 1000) sync(false, { quiet: garminConnected });
+  } else if (strava.token()) {
     state.session = 'strava';
     prefs.set('demo', false);
     state.activities = justConnected ? [] : await loadActivities().catch(() => []);

@@ -1,6 +1,8 @@
 .vscode/launch.json
 _site/
 vendor
+# Apps vendor their libraries; keep those (the ignore above is for Bundler).
+!conquerors/vendor/
 .DS_Store
 .claude/worktrees/node_modules/
 node_modules/
