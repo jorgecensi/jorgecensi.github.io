@@ -133,6 +133,7 @@ body:not([data-tab="map"]) #sync-status { display: none; }
 .card + .card { margin-top: 12px; }
 .footnote { color: var(--muted); font-size: 12px; margin: 8px 6px 0; }
 .footnote.inset { margin: 4px 16px 12px; }
+.footnote a { color: inherit; }
 
 .row {
   display: flex; align-items: center; gap: 14px;
