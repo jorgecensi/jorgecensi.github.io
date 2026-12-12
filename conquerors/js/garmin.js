@@ -1,5 +1,5 @@
 // Garmin Connect, through the Conquerors Garmin server (a Cloudflare Worker, source in the
-// jorgecensi/Conquerors repo under garmin-worker/). Garmin only delivers activities to a server,
+// jorgecensi/conquerors-garmin repo). Garmin only delivers activities to a server,
 // so the browser keeps just a session token for that server; Garmin keys never reach the app.
 import { prefs } from './store.js';
 
