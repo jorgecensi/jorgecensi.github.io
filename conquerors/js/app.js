@@ -335,9 +335,11 @@ function showWelcome() {
   $('#welcome').hidden = false;
   $('#welcome-actions').innerHTML = `
     <button class="strava" data-action="connect">Connect with Strava</button>
-    ${garmin.available()
-      ? '<button class="garmin" data-action="connect-garmin">Connect with Garmin</button>'
-      : '<button class="garmin" disabled>Garmin · coming soon</button>'}
+    ${!garmin.available() ? '<button class="garmin" disabled>Garmin · coming soon</button>'
+      : garmin.pendingHandoff()
+        ? `<button class="garmin" data-action="connect-garmin">Waiting for Garmin… Tap to start again</button>
+           <p class="footnote">Finish signing in to Garmin in the browser that opened, then come back here.</p>`
+        : '<button class="garmin" data-action="connect-garmin">Connect with Garmin</button>'}
     <button class="ghost" data-action="demo">Explore the demo city</button>`;
   $('#setup').hidden = true;
   fillSetup();
@@ -525,7 +527,12 @@ document.addEventListener('click', (event) => {
   else if (action === 'full-sync') sync(true);
   else if (action === 'demo') startDemo();
   else if (action === 'connect') connect();
-  else if (action === 'connect-garmin') garmin.beginAuthorization();
+  else if (action === 'connect-garmin') {
+    garmin.beginAuthorization().then(() => {
+      // Installed app: Garmin may open in another browser, so wait here for the login to finish.
+      if (garmin.pendingHandoff()) { showWelcome(); watchHandoff(); }
+    });
+  }
   else if (action === 'import') $('#import-input').click();
   else if (action === 'clear-imported') {
     if (confirm(`Remove the ${fmt(state.imported.length)} imported activities from this device?`)) {
@@ -581,6 +588,51 @@ $('#setup').addEventListener('submit', (event) => {
 
 // ---------- Startup ----------
 
+async function enterGarmin(justConnected) {
+  state.session = 'garmin';
+  prefs.set('demo', false);
+  state.activities = justConnected ? [] : await loadActivities().catch(() => []);
+  state.imported = await loadImported().catch(() => []);
+  if (justConnected) {
+    await clearActivities().catch(() => {});
+    toast('Garmin connected! New activities appear a few minutes after your watch syncs. To add older ones, use Import in Settings.');
+  }
+  hideWelcome();
+  recompute();
+  const lastSync = prefs.get('lastSync', 0);
+  if (justConnected || Date.now() - lastSync > 30 * 60 * 1000) sync(false, { quiet: justConnected });
+}
+
+/** Installed app: checks every few seconds, and on coming back to the app, whether the Garmin login finished. */
+function watchHandoff() {
+  if (watchHandoff.timer) return;
+  const stop = () => {
+    clearInterval(watchHandoff.timer);
+    watchHandoff.timer = null;
+    document.removeEventListener('visibilitychange', check);
+  };
+  async function check() {
+    if (garmin.token() || !garmin.pendingHandoff()) { stop(); if (state.session === 'signedOut') showWelcome(); return; }
+    if (document.visibilityState !== 'visible' || check.busy) return;
+    check.busy = true;
+    try {
+      if ((await garmin.collectHandoff()) === 'connected') {
+        stop();
+        strava.signOut();
+        await enterGarmin(true);
+      }
+    } catch (error) {
+      stop();
+      toast(error.message);
+      showWelcome();
+    } finally {
+      check.busy = false;
+    }
+  }
+  watchHandoff.timer = setInterval(check, 3000);
+  document.addEventListener('visibilitychange', check);
+}
+
 async function start() {
   let justConnected = false;
   let garminConnected = false;
@@ -596,20 +648,17 @@ async function start() {
   } catch (error) {
     toast(error.message);
   }
+  if (!garmin.token() && garmin.pendingHandoff()) {
+    try {
+      garminConnected = (await garmin.collectHandoff()) === 'connected';
+      if (garminConnected) strava.signOut();
+    } catch (error) {
+      toast(error.message);
+    }
+  }
 
   if (garmin.token()) {
-    state.session = 'garmin';
-    prefs.set('demo', false);
-    state.activities = garminConnected ? [] : await loadActivities().catch(() => []);
-    state.imported = await loadImported().catch(() => []);
-    if (garminConnected) {
-      await clearActivities().catch(() => {});
-      toast('Garmin connected! New activities appear a few minutes after your watch syncs. To add older ones, use Import in Settings.');
-    }
-    hideWelcome();
-    recompute();
-    const lastSync = prefs.get('lastSync', 0);
-    if (garminConnected || Date.now() - lastSync > 30 * 60 * 1000) sync(false, { quiet: garminConnected });
+    await enterGarmin(garminConnected);
   } else if (strava.token()) {
     state.session = 'strava';
     prefs.set('demo', false);
@@ -626,6 +675,8 @@ async function start() {
     recompute();
     showWelcome();
   }
+
+  if (!garmin.token() && garmin.pendingHandoff()) watchHandoff();
 
   $('#legend').innerHTML = HEAT_LEGEND.map((label, i) =>
     `<span><i style="background:${heatColor(2 ** i)}"></i>${label}</span>`).join('') + '<small>visits</small>';
