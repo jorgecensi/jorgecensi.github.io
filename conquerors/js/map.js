@@ -9,12 +9,9 @@ export const heatColor = (visits) => HEAT[heatBucket(visits)];
 export function createMap(element, { center, onTileTap }) {
   const map = L.map(element, { zoomControl: false, attributionControl: true, maxZoom: 19, minZoom: 3 })
     .setView(center, 13);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    subdomains: 'abcd',
-    crossOrigin: true,
-    maxZoom: 20,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-  }).addTo(map);
+  // Free vector basemap from OpenFreeMap (no key, no usage limits), drawn by MapLibre under Leaflet.
+  // Its attribution comes from the style, and the bridge adds it to Leaflet's attribution control.
+  L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/dark' }).addTo(map);
 
   const state = { conquest: null, layers: { tiles: true, routes: true, frontier: true }, highlighted: new Set() };
   const conquestLayer = new ConquestLayer(state);
