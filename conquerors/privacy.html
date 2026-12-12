@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy · Conquerors</title>
+  <meta name="description" content="What data Conquerors uses, where it is kept, and how to delete it.">
+  <meta name="theme-color" content="#0e1116">
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    :root { --bg: #0e1116; --card: rgba(255, 255, 255, 0.06); --line: rgba(255, 255, 255, 0.09); --text: #f2f4f7; --muted: #9aa3ae; --brand: #fc4c02; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+    a { color: var(--brand); }
+    h1 { font-size: 32px; line-height: 1.2; margin: 16px 0 4px; letter-spacing: -0.02em; }
+    h2 { font-size: 20px; margin: 36px 0 8px; }
+    p, li { color: var(--text); }
+    .muted { color: var(--muted); }
+    .summary { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 4px 20px; margin: 24px 0; }
+    ul { padding-left: 22px; }
+    li { margin: 4px 0; }
+    .back { font-size: 14px; text-decoration: none; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">← Back to Conquerors</a>
+  <h1>Privacy Policy</h1>
+  <p class="muted">Last updated 12 December 2026</p>
+
+  <p>Conquerors (<a href="https://jorgecensi.com/conquerors/">jorgecensi.com/conquerors</a>) is a free web game that turns your outdoor activities into territory on a map of your city. It is a personal, non-commercial project run by Jorge Censi, an individual developer. This page explains what data the game uses, where it is kept and how to delete it.</p>
+
+  <div class="summary">
+    <ul>
+      <li>We only use your activity routes and basic activity details. We never collect heart rate, sleep, stress or other health data.</li>
+      <li>There are no ads, no analytics, no tracking cookies and no AI processing. We never sell or share your data.</li>
+      <li>Disconnecting in the app (or in Garmin Connect) deletes everything we hold about you.</li>
+    </ul>
+  </div>
+
+  <h2>Data kept on your device</h2>
+  <p>Most of Conquerors runs in your browser. Your conquered tiles, progress, settings and downloaded activities are stored on your device (in the browser's local storage and IndexedDB). This data stays on your device. Clearing the site's data in your browser, or disconnecting in the app, removes it.</p>
+  <ul>
+    <li><strong>Strava.</strong> If you connect Strava, the Strava API credentials you enter and the access tokens Strava issues are kept in your browser only. Your browser downloads your activities directly from Strava. Strava data never passes through or is stored on any server of ours.</li>
+    <li><strong>Your location.</strong> If you allow it, the app uses your current location to show where you are on the map and suggest nearby quests. Your location is used only on your device and is never sent to us.</li>
+  </ul>
+
+  <h2>Garmin Connect</h2>
+  <p>Garmin only delivers activity data to a server, so connecting Garmin uses a small Conquerors server. When you choose “Connect with Garmin”, you sign in on Garmin's own site and choose whether to allow Conquerors to access your activities. We never see your Garmin password.</p>
+  <p>Once connected, Garmin sends us the details of your new activities. For outdoor activities that have a GPS route we keep only:</p>
+  <ul>
+    <li>a simplified route (about one point every 15 metres),</li>
+    <li>the activity's name, type, start date and time, distance and moving time,</li>
+    <li>the Garmin activity and user IDs needed to match activities to your account.</li>
+  </ul>
+  <p>We discard everything else Garmin sends, including raw GPS samples, heart rate, cadence, power and all other health or wellness data. Indoor, manual and virtual activities are not stored. We do not request any Garmin health data (such as sleep, stress or heart rate) at all.</p>
+  <p>To stay connected we also keep the access tokens Garmin issues, encrypted at rest (AES-GCM). Your browser holds a session token for our server; the server stores only a one-way hash of it. When you first connect, we may ask Garmin to resend your recent activity history, if Garmin allows it, so your existing routes appear on the map.</p>
+  <p>Your stored routes are sent only to your own browser, so the game can draw your territory. They are not shown to other people.</p>
+
+  <h2>Deleting your data</h2>
+  <ul>
+    <li><strong>Disconnect in the app</strong> (Settings → Disconnect). For Garmin, this immediately deletes your account, tokens and activities from our server and tells Garmin to revoke Conquerors' access. It also removes your data from your device.</li>
+    <li><strong>Disconnect in Garmin Connect.</strong> If you remove Conquerors in your Garmin Connect account settings, Garmin notifies us and we delete everything we hold about you.</li>
+    <li><strong>Turn off activity sharing in Garmin Connect.</strong> If you stop sharing activities with Conquerors, we delete your stored activities.</li>
+    <li>You can also email us (below) to ask what we hold about you or to have it deleted.</li>
+  </ul>
+  <p>We keep your Garmin data only while you are connected.</p>
+
+  <h2>Services we use</h2>
+  <ul>
+    <li><strong>Cloudflare</strong> hosts the Conquerors Garmin server (Cloudflare Workers) and its database (Cloudflare D1), where the data described above is stored. Our server logs record events and errors, not your routes.</li>
+    <li><strong>GitHub Pages</strong> serves the app's files. Like any web host, it receives your IP address when you load the page.</li>
+    <li><strong>CARTO and OpenStreetMap</strong> provide the map. Your browser downloads map images from CARTO, which receives your IP address and the map area you are viewing.</li>
+    <li><strong>Strava and Garmin</strong> provide your activities, under their own privacy policies.</li>
+  </ul>
+  <p>No other company, contractor, analytics, advertising or AI service receives your data.</p>
+
+  <h2>Children</h2>
+  <p>Conquerors is not directed at children under 13, and we do not knowingly collect data from them.</p>
+
+  <h2>Changes to this policy</h2>
+  <p>If this policy changes, the new version will be posted on this page with a new “Last updated” date.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or requests about your data: <a href="mailto:jorgecensi@gmail.com">jorgecensi@gmail.com</a>.</p>
+
+  <p class="muted">Conquerors is not affiliated with, endorsed by or sponsored by Garmin or Strava.</p>
+</main>
+</body>
+</html>

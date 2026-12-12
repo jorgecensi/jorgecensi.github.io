@@ -275,7 +275,7 @@ function settingsHTML() {
     </section>
     ${state.session === 'strava' ? '<section class="card list"><button class="row link" data-action="credentials">Change Strava API credentials</button></section>' : ''}
     <section class="card list"><button class="row danger" data-action="sign-out">${connected() ? `Disconnect ${sourceName()}` : 'Exit demo'}</button></section>
-    <p class="footnote center">Activity data ${state.session === 'garmin' ? 'from Garmin Connect' : 'powered by Strava'} · Map © OpenStreetMap, CARTO</p>`;
+    <p class="footnote center">Activity data ${state.session === 'garmin' ? 'from Garmin Connect' : 'powered by Strava'} · Map © OpenStreetMap, CARTO · <a href="privacy.html">Privacy</a></p>`;
 }
 
 // ---------- Tile sheet ----------
