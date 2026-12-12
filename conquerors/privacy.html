@@ -43,6 +43,7 @@
   <p>Most of Conquerors runs in your browser. Your conquered tiles, progress, settings and downloaded activities are stored on your device (in the browser's local storage and IndexedDB). This data stays on your device. Clearing the site's data in your browser, or disconnecting in the app, removes it.</p>
   <ul>
     <li><strong>Strava.</strong> If you connect Strava, the Strava API credentials you enter and the access tokens Strava issues are kept in your browser only. Your browser downloads your activities directly from Strava. Strava data never passes through or is stored on any server of ours.</li>
+    <li><strong>Imported files.</strong> If you import activity files (FIT, GPX, TCX or a zip such as Garmin Connect's data export), they are read in your browser. Only the simplified route, name, type, start time, distance and moving time of each outdoor activity are kept on your device. The files themselves are never uploaded or sent to us or anyone else.</li>
     <li><strong>Your location.</strong> If you allow it, the app uses your current location to show where you are on the map and suggest nearby quests. Your location is used only on your device and is never sent to us.</li>
   </ul>
 
@@ -55,7 +56,7 @@
     <li>the Garmin activity and user IDs needed to match activities to your account.</li>
   </ul>
   <p>We discard everything else Garmin sends, including raw GPS samples, heart rate, cadence, power and all other health or wellness data. Indoor, manual and virtual activities are not stored. We do not request any Garmin health data (such as sleep, stress or heart rate) at all.</p>
-  <p>To stay connected we also keep the access tokens Garmin issues, encrypted at rest (AES-GCM). Your browser holds a session token for our server; the server stores only a one-way hash of it. When you first connect, we may ask Garmin to resend your recent activity history, if Garmin allows it, so your existing routes appear on the map.</p>
+  <p>To stay connected we also keep the access tokens Garmin issues, encrypted at rest (AES-GCM). Your browser holds a session token for our server; the server stores only a one-way hash of it. We do not ask Garmin for your activity history; activities from before you connected can be added by importing files instead (see above).</p>
   <p>Your stored routes are sent only to your own browser, so the game can draw your territory. They are not shown to other people.</p>
 
   <h2>Your choices and rights</h2>

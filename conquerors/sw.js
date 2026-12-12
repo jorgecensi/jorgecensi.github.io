@@ -10,7 +10,7 @@ const MAX_MAP_TILES = 1500;
 
 const ASSETS = [
   './', 'manifest.json', 'css/app.css',
-  'js/app.js', 'js/geo.js', 'js/engine.js', 'js/demo.js', 'js/store.js', 'js/strava.js', 'js/garmin.js', 'js/map.js',
+  'js/app.js', 'js/geo.js', 'js/engine.js', 'js/demo.js', 'js/store.js', 'js/strava.js', 'js/garmin.js', 'js/map.js', 'js/importer.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'vendor/maplibre/maplibre-gl.js', 'vendor/maplibre/maplibre-gl.css', 'vendor/maplibre/leaflet-maplibre-gl.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

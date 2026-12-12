@@ -40,8 +40,6 @@ export function activitiesSince(cursor) {
   return send(`/api/activities${query}`);
 }
 
-export const requestHistory = (days) => send('/api/backfill', { method: 'POST', body: JSON.stringify({ days }) });
-
 /** Disconnects: the server deregisters at Garmin and deletes everything it stored. */
 export function signOut() {
   const current = token();
