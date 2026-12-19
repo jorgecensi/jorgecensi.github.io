@@ -15,7 +15,7 @@ const SHOTS = process.env.SHOTS_DIR;
 
     const shotTiers = [0, 1, 2, 5, 10, 20, 30, 60, 100];
     for (const s of shotTiers) {
-        await page.evaluate((v) => { state.streak = v; renderHome(); }, s);
+        await page.evaluate((v) => { renderHome(); applyStreakGlow(v); }, s);
         await page.waitForTimeout(400);
         const el = await page.$('.stat.accent-orange');
         await el.screenshot({ path: `${SHOTS}/streak-v2-${String(s).padStart(3, '0')}.png` });

@@ -1,0 +1,24 @@
+# Personal Trainer reminders. See README.md for the one-time setup.
+name = "personal-trainer-push"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Served on a subdomain of jorgecensi.com (the zone is already on Cloudflare).
+# The app's PUSH_SERVER constant points here.
+routes = [
+  { pattern = "pt-push.jorgecensi.com", custom_domain = true }
+]
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+# Create with: npx wrangler kv namespace create SUBS — then paste the id here.
+[[kv_namespaces]]
+binding = "SUBS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+ALLOWED_ORIGINS = "https://jorgecensi.com"
+# VAPID "subject": who runs this sender. A URL is allowed (RFC 8292).
+VAPID_SUBJECT = "https://jorgecensi.com/personal-trainer/"
+# VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are secrets: `npx wrangler secret put ...`

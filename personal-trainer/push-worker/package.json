@@ -1,0 +1,11 @@
+{
+  "name": "personal-trainer-push",
+  "private": true,
+  "type": "module",
+  "description": "Web Push reminders for the Personal Trainer PWA (Cloudflare Worker)",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "vapid": "node scripts/gen-vapid.mjs",
+    "deploy": "npx wrangler deploy"
+  }
+}

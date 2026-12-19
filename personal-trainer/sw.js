@@ -1,4 +1,4 @@
-const CACHE_VERSION = '2608200806';
+const CACHE_VERSION = '2612190515';
 const CACHE_NAME = `personal-trainer-${CACHE_VERSION}`;
 const OFFLINE_URL = '/personal-trainer/';
 // Google Fonts serves the stylesheet from one host and the woff2 files from another,
@@ -130,4 +130,43 @@ self.addEventListener('fetch', (event) => {
             })
         );
     }
+});
+
+// ---- Reminders (Web Push) -------------------------------------------------------
+// Sent by the push Worker (personal-trainer/push-worker/) only after the user turns
+// reminders on in Settings. The payload is small JSON: { title, body, tag, url }.
+self.addEventListener('push', (event) => {
+    let data = {};
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch (e) {
+        data = { body: event.data ? event.data.text() : '' };
+    }
+    event.waitUntil(
+        self.registration.showNotification(data.title || 'Personal Trainer', {
+            body: data.body || 'Time to train.',
+            icon: '/img/personal-trainer-icon-192.png',
+            badge: '/img/personal-trainer-icon-192.png',
+            tag: data.tag || 'pt-reminder',
+            data: { url: data.url || '/personal-trainer/' }
+        })
+    );
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    // Only ever open this app: a URL from the payload is used only when it's ours.
+    let target = new URL('/personal-trainer/', self.location.origin);
+    try {
+        const u = new URL((event.notification.data && event.notification.data.url) || '/personal-trainer/', self.location.origin);
+        if (u.origin === self.location.origin && u.pathname.startsWith('/personal-trainer/')) target = u;
+    } catch (e) { /* keep the default */ }
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+            for (const c of list) {
+                if (c.url.startsWith(self.location.origin + '/personal-trainer/') && 'focus' in c) return c.focus();
+            }
+            return self.clients.openWindow(target.href);
+        })
+    );
 });

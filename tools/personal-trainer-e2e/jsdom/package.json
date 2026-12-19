@@ -1,0 +1,7 @@
+{
+  "name": "personal-trainer-jsdom-smoke",
+  "private": true,
+  "description": "Browserless smoke checks for the Personal Trainer PWA, for containers without Chromium",
+  "scripts": { "test": "node habit-smoke.js" },
+  "devDependencies": { "jsdom": "25.0.1" }
+}
