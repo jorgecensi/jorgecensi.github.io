@@ -107,12 +107,15 @@ const SHOTS = process.env.SHOTS_DIR;
     await settle();
     assert(await active() === 'home', 'home after feedback');
     // Stats roll up with a count-up animation on Home entry; wait for it to settle.
+    // The streak stat counts weeks that met the goal, so one workout of a 3× week
+    // leaves it at 0 while the week ring shows 1 of 3.
     await page.waitForFunction(
         () => document.getElementById('stat-workouts').textContent.trim() === '1'
-            && document.getElementById('stat-streak').textContent.trim() === '1',
+            && document.getElementById('stat-streak').textContent.trim() === '0',
         null, { timeout: 2000 });
     assert((await page.textContent('#stat-workouts')).trim() === '1', 'workout counted');
-    assert((await page.textContent('#stat-streak')).trim() === '1', 'streak started');
+    assert((await page.textContent('#week-done')).trim() === '1', 'week ring shows 1 this week');
+    assert((await page.textContent('#stat-streak')).trim() === '0', 'week streak not started until the goal is met');
     const scoreAfter = await page.evaluate(() => JSON.parse(localStorage.getItem('pt-state-v1')).prog.core);
     assert(scoreAfter === scoreBefore + 4, `score +4 on just-right (${scoreBefore} -> ${scoreAfter})`);
     await shot('6-home-after');

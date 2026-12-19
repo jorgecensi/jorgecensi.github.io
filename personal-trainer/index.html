@@ -2595,6 +2595,166 @@ permalink: /personal-trainer/
             display: flex;
             gap: var(--sp-2);
         }
+        /* ---- This week: the home headline ------------------------------------- */
+        /* The week, not the day, is the unit that matters for a habit: a skipped Tuesday
+           shouldn't read as a loss when two more sessions still meet the goal. So the
+           ring of this week's sessions leads the Today screen, and the streak beside it
+           counts weeks that met the goal rather than consecutive days. */
+        .week-hero {
+            display: flex;
+            align-items: center;
+            gap: var(--sp-4);
+            margin-bottom: var(--sp-4);
+        }
+
+        .week-ring {
+            position: relative;
+            width: 96px;
+            height: 96px;
+            flex-shrink: 0;
+        }
+
+        .week-ring svg {
+            width: 100%;
+            height: 100%;
+            transform: rotate(-90deg);
+        }
+
+        .week-ring circle {
+            fill: none;
+            stroke-width: 9;
+            stroke-linecap: round;
+        }
+
+        .week-ring .wr-seg {
+            stroke: var(--surface2);
+            transition: stroke var(--dur-slow) var(--ease-standard);
+        }
+
+        .week-ring .wr-seg.done {
+            stroke: var(--accent-bright);
+        }
+
+        .week-ring.met svg {
+            filter: drop-shadow(0 0 6px rgb(var(--accent-bright-rgb) / 55%));
+        }
+
+        .week-ring-num {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-display);
+        }
+
+        .week-ring-num strong {
+            font-size: var(--fs-3xl);
+            font-weight: 800;
+            line-height: 1;
+        }
+
+        .week-ring-num small {
+            font-size: var(--fs-2xs);
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-top: var(--sp-05);
+        }
+
+        .week-hero-title {
+            font-family: var(--font-display);
+            font-size: var(--fs-xl);
+            font-weight: 800;
+            line-height: 1.2;
+        }
+
+        .week-hero-sub {
+            font-size: var(--fs-sm);
+            color: var(--muted);
+            margin-top: var(--sp-1);
+            line-height: 1.35;
+        }
+
+        /* The greeting now sits under the week ring, so Barnaby moves down with it. */
+        .hero-mascot {
+            top: 124px;
+        }
+
+        /* Ramp-in and plan notes inside the hero. */
+        .hero-note {
+            margin-top: var(--sp-3);
+            padding: var(--sp-3);
+            border-radius: var(--r-md);
+            background: rgb(var(--accent-rgb) / 8%);
+            border: 1px solid rgb(var(--accent-rgb) / 20%);
+            font-size: var(--fs-sm);
+            line-height: 1.4;
+            color: rgb(var(--text-rgb) / 88%);
+        }
+
+        .hero-note .info-link {
+            display: inline;
+            padding: 0;
+            margin: 0 0 0 var(--sp-1);
+            text-decoration: underline;
+        }
+
+        .minimum-hint {
+            font-size: var(--fs-xs);
+            color: var(--muted);
+            text-align: center;
+            margin-top: var(--sp-2);
+        }
+
+        /* Seven day toggles fit a phone row when the labels are single letters. */
+        .choice-row.cols-7 {
+            grid-template-columns: repeat(7, 1fr);
+            gap: var(--sp-1);
+        }
+
+        .choice-row.cols-7 .choice {
+            padding: var(--sp-3) 0;
+            font-size: var(--fs-sm);
+        }
+
+        /* Text, number and time fields: the same treatment as the search box. */
+        .field-input {
+            width: 100%;
+            margin-top: var(--sp-3);
+            padding: var(--sp-3);
+            background-color: var(--surface2);
+            border: 2px solid var(--border);
+            border-radius: var(--r-md);
+            color: var(--text);
+            font-family: inherit;
+            font-size: var(--fs-md);
+            font-weight: 600;
+            color-scheme: dark;
+        }
+
+        .field-input:focus {
+            outline: none;
+            border-color: rgb(var(--accent-rgb) / 55%);
+        }
+
+        .hist-item .hist-del {
+            background: none;
+            border: 1px solid var(--border);
+            border-radius: var(--r-sm);
+            color: var(--muted);
+            width: 32px;
+            height: 32px;
+            flex-shrink: 0;
+            cursor: pointer;
+            font-size: var(--fs-sm);
+        }
+
+        .hist-item .hist-del + .mins,
+        .hist-item .mins + .hist-del {
+            margin-left: var(--sp-2);
+        }
     </style>
 </head>
 
@@ -2655,6 +2815,28 @@ permalink: /personal-trainer/
                     <div class="choice" data-v="5">5×<small>a week</small></div>
                 </div>
             </div>
+            <div class="card" id="plan-card">
+                <div class="section-title">Planned days</div>
+                <div class="choice-row cols-7" id="plan-days" role="group" aria-label="Days you plan to train">
+                    <button class="choice" data-d="0" aria-pressed="false" aria-label="Monday">M</button>
+                    <button class="choice" data-d="1" aria-pressed="false" aria-label="Tuesday">T</button>
+                    <button class="choice" data-d="2" aria-pressed="false" aria-label="Wednesday">W</button>
+                    <button class="choice" data-d="3" aria-pressed="false" aria-label="Thursday">T</button>
+                    <button class="choice" data-d="4" aria-pressed="false" aria-label="Friday">F</button>
+                    <button class="choice" data-d="5" aria-pressed="false" aria-label="Saturday">S</button>
+                    <button class="choice" data-d="6" aria-pressed="false" aria-label="Sunday">S</button>
+                </div>
+                <label class="setting-label" for="plan-time">Time</label>
+                <input type="time" id="plan-time" class="field-input" value="07:00">
+                <div class="setting-hint" id="plan-hint">Pick the days you mean to train. Today shows when a planned day comes round.</div>
+                <button class="btn secondary mt-3" id="btn-plan-ics">📅 Add to my calendar</button>
+                <div class="settings-only">
+                    <div class="setting-label">Reminders</div>
+                    <div class="setting-hint" id="push-status">Get a reminder at your planned time, and one gentle nudge if the week falls behind.</div>
+                    <button class="btn secondary mt-3" id="btn-push">🔔 Turn on reminders</button>
+                    <button class="info-link" id="btn-push-test" hidden>Send a test reminder</button>
+                </div>
+            </div>
             <div class="card">
                 <div class="section-title">Coaching</div>
                 <div class="setting-label">Sound</div>
@@ -2698,6 +2880,18 @@ permalink: /personal-trainer/
                 <span></span>
             </header>
             <div class="hero">
+                <!-- This week leads the screen: a skipped day matters far less than
+                     whether the week still meets its goal. -->
+                <div class="week-hero" id="week-hero" role="group" aria-label="This week">
+                    <div class="week-ring" id="week-ring" role="img" aria-label="0 of 3 sessions this week">
+                        <svg viewBox="0 0 100 100" aria-hidden="true"><g id="week-ring-segs"></g></svg>
+                        <div class="week-ring-num" aria-hidden="true"><strong id="week-done">0</strong><small>of <span id="week-goal">3</span></small></div>
+                    </div>
+                    <div>
+                        <div class="week-hero-title" id="week-hero-title">0 of 3 this week</div>
+                        <div class="week-hero-sub" id="week-hero-sub"></div>
+                    </div>
+                </div>
                 <div class="hero-greet" id="hero-greet">Ready when you are</div>
                 <div class="hero-sub" id="hero-sub">Pick a length and go.</div>
                 <img class="hero-mascot" src="/img/pt/barnaby-right.png" alt="">
@@ -2713,6 +2907,11 @@ permalink: /personal-trainer/
                 </div>
                 <button class="btn mt-4" id="btn-generate"><img class="ico" src="/img/pt/generate-dark.png" alt="">Generate today's workout</button>
                 <p class="muted-note center mt-2" id="session-type-note"></p>
+                <!-- Tired days are where habits break. A five-minute session that still
+                     counts toward the week keeps the chain going instead. -->
+                <button class="btn secondary mt-3" id="btn-minimum">🌱 Minimum day · 5 min</button>
+                <p class="minimum-hint">Tired? Five easy minutes still count toward your week.</p>
+                <div class="hero-note" id="ramp-note" hidden></div>
             </div>
             <!-- Opt-in and dismissible: a check-in is a useful nudge, never a gate on
                  the one action this screen exists to drive. -->
@@ -2725,15 +2924,15 @@ permalink: /personal-trainer/
             <div class="stats-row">
                 <div class="stat accent-green"><img class="stat-ico" src="/img/pt/level.png" alt=""><div class="value" id="stat-level">–</div><div class="label">Level</div></div>
                 <div class="stat accent-blue"><img class="stat-ico" src="/img/pt/workout.png" alt=""><div class="value" id="stat-workouts">0</div><div class="label">Workouts</div></div>
-                <div class="stat accent-orange"><div class="streak-badge" id="stat-streak-badge"><img class="stat-ico" id="stat-streak-ico" src="/img/pt/streak.png" alt=""></div><div class="value" id="stat-streak">0</div><div class="label">Streak</div></div>
+                <div class="stat accent-orange"><div class="streak-badge" id="stat-streak-badge"><img class="stat-ico" id="stat-streak-ico" src="/img/pt/streak.png" alt=""></div><div class="value" id="stat-streak">0</div><div class="label">Week streak</div></div>
             </div>
             <!-- This week's goal and the 12-week chain are one story, so they share a
                  card: seeing the streak you'd break is what makes you tap Generate.
                  Keeping them as two cards cost a duplicate title, padding and margin —
                  enough to push the whole block past the fold. -->
             <div class="card" id="weekly-card">
-                <div class="level-row"><strong>This week</strong><span class="tier" id="week-label"></span></div>
-                <div class="week-segs" id="week-segs"></div>
+                <div class="level-row"><strong>Your chain</strong><span class="tier" id="week-label"></span></div>
+                <button class="btn secondary mt-3" id="btn-log-activity">🚲 Log a ride or other activity</button>
                 <button class="info-link" id="btn-freeze">❄️ Freeze today's streak</button>
                 <div id="streak-card" class="card-section">
                     <div id="home-heatmap"></div>
@@ -2942,7 +3141,7 @@ permalink: /personal-trainer/
                 <div class="info-row"><span><img class="ico info-ico" src="/img/pt/feedback-easy.png" alt="">Too easy</span><span class="delta up">+8 points</span></div>
                 <div class="info-row"><span><img class="ico info-ico" src="/img/pt/feedback-right.png" alt="">Just right</span><span class="delta up">+4 points</span></div>
                 <div class="info-row"><span><img class="ico info-ico" src="/img/pt/feedback-hard.png" alt="">Too hard</span><span class="delta down">−5 points</span></div>
-                <p class="muted-note mt-3">Honest answers keep the plan at the right pace — sandbagging just makes next time too easy.</p>
+                <p class="muted-note mt-3">Honest answers keep the plan at the right pace — sandbagging just makes next time too easy. During a ramp-in, "too easy" counts as +4, and a minimum day doesn't move your scores at all.</p>
             </div>
 
             <div class="card">
@@ -2955,12 +3154,31 @@ permalink: /personal-trainer/
 
             <div class="card">
                 <div class="section-title">Streak</div>
-                <p class="muted-note">Finish a workout within 48 hours of your last one and the streak keeps counting. Miss the window and it restarts at 1 — consistency beats intensity.</p>
+                <p class="muted-note mb-3">Your streak counts <strong class="txt-strong">weeks</strong>, not days: every Monday-to-Sunday week that meets your weekly goal adds one, and the current week joins the count as soon as it's met. A week that falls short restarts it — but a skipped day on its own never does, so long as the week still gets there.</p>
+                <p class="muted-note">Workouts, minimum days and logged activities all count toward the week. The day-by-day run (a workout within 48 hours of the last) is still tracked behind the scenes for the streak badges.</p>
+            </div>
+
+            <div class="card">
+                <div class="section-title">Ramp-in</div>
+                <p class="muted-note mb-3">Your first two weeks — and the first two weeks back after three weeks or more without a workout — start gently. In week one sessions are capped at 15 minutes with doses about 15% lighter; in week two the cap is 25 minutes and doses about 10% lighter. Endurance, speedy and finisher twists wait until it's over.</p>
+                <p class="muted-note">"Too easy" during a ramp-in still moves your score, but by the "just right" amount (+4, not +8). Finishing a session wanting more is the point: it's what gets you back for the next one. You can end a ramp-in early from the note on Today.</p>
+            </div>
+
+            <div class="card">
+                <div class="section-title">Minimum days</div>
+                <p class="muted-note">On a tired day, the Minimum day button runs about five minutes of easy mobility. It counts toward your weekly goal like any workout, but it doesn't move your scores — it's there to keep the habit going, not to train.</p>
+            </div>
+
+            <div class="card">
+                <div class="section-title">Planned days and reminders</div>
+                <p class="muted-note mb-3">Pick the days and time you mean to train in Settings. Today tells you when a planned day comes round, and "Add to my calendar" makes a repeating event for those days.</p>
+                <p class="muted-note">Reminders are off until you turn them on. They come at your planned time on planned days (not if you've already trained that day), plus at most one gentle nudge a week, at 6 pm on a Thursday, Friday or Saturday, when the sessions still to do are at least as many as the days left after today. On iPhone they need the app on your Home Screen and iOS 16.4 or later.</p>
             </div>
 
             <div class="card">
                 <div class="section-title">Staying motivated</div>
                 <div class="info-row"><span><img class="ico info-ico" src="/img/pt/weekly-goal.png" alt="">Weekly goal</span><span class="muted-note">pick 2–5 sessions, Mon–Sun</span></div>
+                <div class="info-row"><span>🚲 Activities</span><span class="muted-note">rides and walks count too</span></div>
                 <div class="info-row"><span><img class="ico info-ico" src="/img/pt/twists.png" alt="">Twists</span><span class="muted-note">every workout gets a theme</span></div>
                 <div class="info-row"><span><img class="ico info-ico" src="/img/pt/achievements.png" alt="">Achievements</span><span class="muted-note">badges unlock as you train</span></div>
                 <div class="info-row"><span><img class="ico info-ico" src="/img/pt/records.png" alt="">Records</span><span class="muted-note">best hold &amp; rep count per exercise</span></div>
@@ -3127,6 +3345,31 @@ permalink: /personal-trainer/
         </div>
     </div>
 
+    <div class="modal-overlay" id="activity-modal">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="activity-title">
+            <div class="modal-head">
+                <h2 id="activity-title">Log an <span>activity</span></h2>
+                <button class="modal-close" id="close-activity" aria-label="Close">✕</button>
+            </div>
+            <p class="muted-note">A ride to work counts. Anything you log here counts toward your weekly goal and shows in your history. It doesn't change your workout scores.</p>
+            <div class="setting-label">What</div>
+            <div class="choice-row cols-4" id="activity-kind">
+                <div class="choice selected" data-v="ride">🚲<small>Ride</small></div>
+                <div class="choice" data-v="walk">🚶<small>Walk</small></div>
+                <div class="choice" data-v="run">🏃<small>Run</small></div>
+                <div class="choice" data-v="other">⭐<small>Other</small></div>
+            </div>
+            <label class="setting-label" for="activity-mins">Minutes</label>
+            <input type="number" id="activity-mins" class="field-input" inputmode="numeric" min="1" max="600" step="1" value="45">
+            <div class="setting-label">When</div>
+            <div class="choice-row cols-2" id="activity-day">
+                <div class="choice selected" data-v="0">Today</div>
+                <div class="choice" data-v="1">Yesterday</div>
+            </div>
+            <button class="btn mt-4" id="btn-save-activity">Save</button>
+        </div>
+    </div>
+
     <div class="modal-overlay" id="generator-info-modal">
         <div class="modal-card">
             <div class="modal-head">
@@ -3180,7 +3423,7 @@ permalink: /personal-trainer/
 
     <script src="/personal-trainer/body-muscles.umd.min.js"></script>
     <script>
-        const SW_VERSION = '2608200806';
+        const SW_VERSION = '2612190515';
 
         // The splash covers the first paint. Session-scoped so the service worker's
         // controllerchange reload on a cold profile doesn't replay it, and skippable
@@ -3607,6 +3850,21 @@ permalink: /personal-trainer/
                 lastTwist: null,
                 records: {},
                 frozenDates: [],
+                // Rides, walks and other activity logged by hand. Kept apart from
+                // `history` on purpose: history drives the adaptive engine (scores,
+                // freezes, muscle balance), and a bike commute says nothing about your
+                // plank. Activities only count toward the weekly goal and its streak.
+                activities: [],              // [{ ts, kind: 'ride'|'walk'|'run'|'other', mins }]
+                // Ramp-in: the first two weeks (and the first two back after a long
+                // break) are capped short and light. See rampState().
+                rampStartTs: 0,
+                rampSkippedTs: 0,
+                // Planned training days (0 = Monday … 6 = Sunday) and a local time.
+                plan: { days: [], time: '07:00' },
+                // Web Push reminders: opt-in, and the last payload synced to the server
+                // so an unchanged week isn't re-sent on every render.
+                pushOn: false,
+                pushSyncKey: null,
                 sound: true,
                 voice: true,
                 voiceURI: null,
@@ -3657,18 +3915,123 @@ permalink: /personal-trainer/
             return d.getTime();
         }
 
+        // Everything that counts toward the weekly goal: workouts (minimum days
+        // included) and logged activities.
+        function sessionTimestamps() {
+            return state.history.map((h) => h.ts).concat((state.activities || []).map((a) => a.ts));
+        }
+
+        function sessionsByWeek() {
+            const byWeek = {};
+            sessionTimestamps().forEach((ts) => {
+                const w = weekStartTs(ts);
+                byWeek[w] = (byWeek[w] || 0) + 1;
+            });
+            return byWeek;
+        }
+
+        // Named for its original job; it now counts every session toward the week.
         function workoutsThisWeek() {
             const start = weekStartTs();
-            return state.history.filter((h) => h.ts >= start).length;
+            return sessionTimestamps().filter((ts) => ts >= start).length;
         }
 
         function goalMetWeeks() {
-            const byWeek = {};
-            state.history.forEach((h) => {
-                const w = weekStartTs(h.ts);
-                byWeek[w] = (byWeek[w] || 0) + 1;
-            });
-            return Object.values(byWeek).filter((c) => c >= state.weeklyGoal).length;
+            const goal = state.weeklyGoal || 3;
+            return Object.values(sessionsByWeek()).filter((c) => c >= goal).length;
+        }
+
+        // The Monday a week before `weekTs`. Stepping by calendar days (not 7×24h) keeps
+        // it on local midnight across daylight-saving changes.
+        function prevWeekTs(weekTs) {
+            const d = new Date(weekTs);
+            d.setDate(d.getDate() - 7);
+            return weekStartTs(d.getTime());
+        }
+
+        // Weeks in a row that met the goal. The current week joins the count once it's
+        // met; until then it doesn't break anything, so a streak built through last
+        // week stays alive all of this one.
+        function weekStreak() {
+            const byWeek = sessionsByWeek();
+            const goal = state.weeklyGoal || 3;
+            let w = weekStartTs();
+            let n = (byWeek[w] || 0) >= goal ? 1 : 0;
+            for (w = prevWeekTs(w); (byWeek[w] || 0) >= goal; w = prevWeekTs(w)) n += 1;
+            return n;
+        }
+
+        // Whether the streak is riding on this week: built through last week, and this
+        // week not met yet.
+        function weekStreakAtRisk() {
+            const goal = state.weeklyGoal || 3;
+            return workoutsThisWeek() < goal && weekStreak() > 0;
+        }
+
+        function bestWeekStreak() {
+            const byWeek = sessionsByWeek();
+            const weeks = Object.keys(byWeek).map(Number);
+            if (!weeks.length) return 0;
+            const goal = state.weeklyGoal || 3;
+            let best = 0;
+            let run = 0;
+            const first = Math.min(...weeks);
+            for (let w = weekStartTs(); w >= first; w = prevWeekTs(w)) {
+                if ((byWeek[w] || 0) >= goal) { run += 1; best = Math.max(best, run); }
+                else run = 0;
+            }
+            return best;
+        }
+
+        // Days left in this Monday–Sunday week, counting today.
+        function daysLeftInWeek() {
+            return 7 - ((new Date().getDay() + 6) % 7);
+        }
+
+        // ---- Ramp-in ----
+        // Motivation is highest on day one, which is exactly when people overdo it and
+        // then fade. So the first two weeks — and the first two back after a long break —
+        // are capped short and light even when feedback says "too easy". Ending a session
+        // wanting more is what brings you back for the next one.
+        const RAMP_DAYS = 14;
+        const RAMP_BREAK_DAYS = 21;
+        const RAMP_WEEKS = [
+            { cap: 15, doseMult: 0.85 },  // week one
+            { cap: 25, doseMult: 0.9 }    // week two
+        ];
+
+        // null when no ramp applies. Otherwise { day (1-14), cap, doseMult, endTs,
+        // pending } — pending means the next workout starts it (new user, or back after
+        // a break of RAMP_BREAK_DAYS or more).
+        function rampState(now) {
+            now = now === undefined ? Date.now() : now;
+            const dayMs = 86400000;
+            const last = state.history.length ? state.history[state.history.length - 1].ts : 0;
+            const skipped = state.rampSkippedTs || 0;
+            const start = state.rampStartTs || 0;
+            if (start && now - start < RAMP_DAYS * dayMs && skipped < start) {
+                const day = Math.floor((dayStartTs(now) - dayStartTs(start)) / dayMs) + 1;
+                const wk = RAMP_WEEKS[day <= 7 ? 0 : 1];
+                return { day, cap: wk.cap, doseMult: wk.doseMult, endTs: dayStartTs(start) + RAMP_DAYS * dayMs, pending: false };
+            }
+            const onBreak = !last || now - last >= RAMP_BREAK_DAYS * dayMs;
+            if (onBreak && skipped <= last) {
+                return { day: 1, cap: RAMP_WEEKS[0].cap, doseMult: RAMP_WEEKS[0].doseMult, endTs: dayStartTs(now) + RAMP_DAYS * dayMs, pending: true };
+            }
+            return null;
+        }
+
+        // The session length the generator actually uses: the chosen one, capped
+        // during a ramp-in.
+        function effectiveDuration() {
+            const ramp = rampState();
+            const dur = state.duration || 25;
+            return ramp ? Math.min(dur, ramp.cap) : dur;
+        }
+
+        function skipRamp() {
+            state.rampSkippedTs = Date.now();
+            saveState();
         }
 
         // ---- Streak freezes ----
@@ -3729,6 +4092,11 @@ permalink: /personal-trainer/
             if (!s.assessments) s.assessments = [];
             if (!s.sessionType) s.sessionType = 'auto';
             if (s.lastMobilityTs === undefined) s.lastMobilityTs = 0;
+            if (!Array.isArray(s.activities)) s.activities = [];
+            if (!s.plan || !Array.isArray(s.plan.days)) s.plan = { days: [], time: '07:00' };
+            if (!/^\d{2}:\d{2}$/.test(s.plan.time || '')) s.plan.time = '07:00';
+            if (!s.rampStartTs) s.rampStartTs = 0;
+            if (!s.rampSkippedTs) s.rampSkippedTs = 0;
             return s;
         }
 
@@ -4094,7 +4462,7 @@ permalink: /personal-trainer/
         // spends a whole session on mobility when the debt is real and there's time for it,
         // and it never stacks two stretch days back to back.
         function chooseSessionType() {
-            const dur = state.duration || 25;
+            const dur = effectiveDuration();
             const trained = (state.history || []).length;
             const since = daysSinceMobility();
             const stiff = peakStiffness();
@@ -4142,17 +4510,21 @@ permalink: /personal-trainer/
             // Auto resolves here so the whole function downstream sees a concrete shape.
             const sessionType = requestedType === 'auto' ? chooseSessionType().type : requestedType;
             const mobilityOnly = sessionType === 'mobility';
-            const durationSecs = state.duration * 60;
+            const ramp = rampState();
+            const duration = effectiveDuration();
+            const durationSecs = duration * 60;
             const avg = (state.prog.core + state.prog.pilates) / 2;
             const cap = tierCap(avg);
-            const rounds = mobilityOnly || state.duration < 40 ? 1 : 2;
+            const rounds = mobilityOnly || duration < 40 ? 1 : 2;
 
-            // Pick a twist, never the same one twice in a row
+            // Pick a twist, never the same one twice in a row. A ramp-in keeps to the
+            // gentle ones: no extra doses, shorter rests or max-effort finishers yet.
             let twist;
             if (mobilityOnly) {
                 twist = MOBILITY_TWIST;
             } else {
-                const twistPool = TWISTS.filter((t) => t.id !== state.lastTwist);
+                const twistPool = TWISTS.filter((t) => t.id !== state.lastTwist
+                    && !(ramp && (t.doseMult || t.restDelta || t.finisher)));
                 twist = twistPool[Math.floor(Math.random() * twistPool.length)];
                 state.lastTwist = twist.id;
             }
@@ -4160,6 +4532,7 @@ permalink: /personal-trainer/
 
             let restSecs = cap >= 4 ? 12 : cap >= 2 ? 15 : 20;
             if (twist.restDelta) restSecs = Math.max(8, restSecs + twist.restDelta);
+            if (ramp) restSecs += 5;
 
             const warmups = shuffle(EXERCISES.filter((e) => e.disc === 'warmup')).slice(0, 3);
             const cooldowns = shuffle(EXERCISES.filter((e) => e.disc === 'cooldown')).slice(0, 3);
@@ -4237,7 +4610,11 @@ permalink: /personal-trainer/
                 if (pilatesPicks[i]) main.push(pilatesPicks[i]);
             }
 
-            const workout = { warmups, main, mobility, mobilityRounds, cooldowns, rounds, restSecs, twist, sessionType, requestedType, mobilityDoseMult, doseMult: twist.doseMult || 1 };
+            const workout = {
+                warmups, main, mobility, mobilityRounds, cooldowns, rounds, restSecs, twist, sessionType, requestedType, mobilityDoseMult,
+                doseMult: (twist.doseMult || 1) * (ramp ? ramp.doseMult : 1),
+                ramp: ramp ? { day: ramp.day, cap: ramp.cap, capped: duration < (state.duration || 25) } : null
+            };
             workout.exCount = main.length + mobility.length;
             if (twist.finisher) {
                 // Exclude perSide moves — the finisher is a single all-out hold, not a two-sided set.
@@ -4251,9 +4628,39 @@ permalink: /personal-trainer/
 
         const PREP_SECS = 8; // brief breather to get into position when no rest is already scheduled
 
+        // ---- Minimum day ----
+        // About five minutes of the easiest mobility drills at their base dose, ending on
+        // one stretch. It counts toward the week but never moves a score.
+        const MINIMUM_TWIST = { id: 'minimum', label: 'Minimum day', desc: 'five easy minutes still count' };
+        const MINIMUM_TARGET_SECS = 300;
+
+        function generateMinimumWorkout() {
+            const drills = shuffle(EXERCISES.filter((e) => e.disc === 'mobility' && e.tier === 1));
+            const cooldowns = shuffle(EXERCISES.filter((e) => e.disc === 'cooldown')).slice(0, 1);
+            const slot = (e) => estimateSecs(e, e.base) + PREP_SECS;
+            let total = cooldowns.reduce((t, e) => t + slot(e), 0);
+            const mobility = [];
+            for (const e of drills) {
+                if (mobility.length >= 2 && total + slot(e) > MINIMUM_TARGET_SECS + 30) continue;
+                mobility.push(e);
+                total += slot(e);
+                if (total >= MINIMUM_TARGET_SECS - 20) break;
+            }
+            const workout = {
+                warmups: [], main: [], mobility, mobilityRounds: 1, cooldowns, rounds: 1, restSecs: 0,
+                twist: MINIMUM_TWIST, sessionType: 'minimum', requestedType: 'minimum',
+                mobilityDoseMult: 1, doseMult: 1, minimum: true, ramp: null
+            };
+            workout.exCount = mobility.length + cooldowns.length;
+            workout.items = buildItems(workout);
+            workout.totalSecs = workout.items.reduce((t, it) => t + it.secs, 0);
+            return workout;
+        }
+
         // The dose an exercise will actually be given in workout `w`, multipliers and all.
         // Shared with the preview so the plan you read can't disagree with the plan you get.
         function plannedDose(ex, w) {
+            if (w.minimum) return ex.base;
             let dose = doseFor(ex, state.prog[ex.disc] !== undefined
                 ? state.prog[ex.disc]
                 : (state.prog.core + state.prog.pilates) / 2);
@@ -4437,6 +4844,7 @@ permalink: /personal-trainer/
             clearLibraryVideos();
             closeGeneratorInfo();
             closeSessionTypeModal();
+            closeActivityModal();
             renderHome();
             show(rootScreenId());
             if (navDepth > 0) {
@@ -4470,6 +4878,7 @@ permalink: /personal-trainer/
             clearLibraryVideos();
             closeGeneratorInfo();
             closeSessionTypeModal();
+            closeActivityModal();
             currentTab = id;
             TAB_RENDER[id]();
             show(id);
@@ -4507,6 +4916,7 @@ permalink: /personal-trainer/
             clearLibraryVideos();
             closeGeneratorInfo();
             closeSessionTypeModal();
+            closeActivityModal();
             if (target === 'home' || target === 'progress') renderHome();
             if (target === 'setup') renderSettings();
             if (TAB_OF[target]) currentTab = TAB_OF[target];
@@ -4705,6 +5115,420 @@ permalink: /personal-trainer/
             document.getElementById('session-type-note').textContent = sessionTypeNote();
         });
 
+        // =====================================================
+        // Logged activities (rides, walks, runs)
+        // =====================================================
+        const ACTIVITY_KINDS = {
+            ride: { emoji: '🚲', label: 'Bike ride' },
+            walk: { emoji: '🚶', label: 'Walk' },
+            run: { emoji: '🏃', label: 'Run' },
+            other: { emoji: '⭐', label: 'Activity' }
+        };
+        const activityModal = document.getElementById('activity-modal');
+
+        function openActivityModal() {
+            markSelected('activity-day', '0');
+            activityModal.classList.add('open');
+        }
+        function closeActivityModal() {
+            activityModal.classList.remove('open');
+        }
+        bindChoiceRow('activity-kind', () => {});
+        bindChoiceRow('activity-day', () => {});
+        document.getElementById('btn-log-activity').addEventListener('click', openActivityModal);
+        document.getElementById('close-activity').addEventListener('click', closeActivityModal);
+        activityModal.addEventListener('click', (e) => { if (e.target === activityModal) closeActivityModal(); });
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && activityModal.classList.contains('open')) closeActivityModal();
+        });
+
+        function logActivity(kind, mins, daysAgo) {
+            const goal = state.weeklyGoal || 3;
+            const metBefore = workoutsThisWeek() >= goal;
+            const d = new Date();
+            if (daysAgo) d.setDate(d.getDate() - daysAgo);
+            state.activities.push({ ts: d.getTime(), kind, mins });
+            state.activities.sort((a, b) => a.ts - b.ts);
+            const unlocked = checkAchievements();
+            saveState();
+            return { metNow: !metBefore && workoutsThisWeek() >= goal, unlocked };
+        }
+
+        document.getElementById('btn-save-activity').addEventListener('click', () => {
+            const kind = selectedValue('activity-kind') || 'ride';
+            const minsEl = document.getElementById('activity-mins');
+            const mins = Math.round(Number(minsEl.value));
+            if (!Number.isFinite(mins) || mins < 1 || mins > 600) {
+                minsEl.focus();
+                showToast('<div><strong>How many minutes?</strong><br>Enter a number from 1 to 600.</div>', 2600);
+                return;
+            }
+            const daysAgo = parseInt(selectedValue('activity-day') || '0', 10);
+            const res = logActivity(kind, mins, daysAgo);
+            closeActivityModal();
+            renderHome();
+            const k = ACTIVITY_KINDS[kind];
+            const goal = state.weeklyGoal || 3;
+            const toasts = [`<div><strong>${k.emoji} ${k.label} logged</strong><br>${Math.min(workoutsThisWeek(), goal)} of ${goal} this week.</div>`];
+            if (res.metNow) {
+                celebrate();
+                toasts.push(`<div><strong>🎉 Week done</strong><br>${weekStreak()}-week streak.</div>`);
+            }
+            res.unlocked.forEach((a) => toasts.push(
+                `<img class="toast-mascot" src="/img/pt/barnaby-victory.png" alt=""><div><strong>${a.emoji} Achievement unlocked!</strong><br>${a.name}</div>`));
+            playToastQueue(toasts);
+        });
+
+        document.getElementById('history-list').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-del-activity]');
+            if (!btn) return;
+            const ts = Number(btn.dataset.delActivity);
+            const a = state.activities.find((x) => x.ts === ts);
+            if (!a) return;
+            const k = ACTIVITY_KINDS[a.kind] || ACTIVITY_KINDS.other;
+            if (!window.confirm(`Remove this ${k.label.toLowerCase()} (${a.mins} min)?`)) return;
+            state.activities = state.activities.filter((x) => x.ts !== ts);
+            saveState();
+            renderHistory();
+            renderHome();
+        });
+
+        // =====================================================
+        // Planned days + calendar export
+        // =====================================================
+        const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        const ICS_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+
+        // 0 = Monday … 6 = Sunday, matching the app's Monday-to-Sunday weeks.
+        function weekdayIndex(d) {
+            return (d.getDay() + 6) % 7;
+        }
+
+        function planDays() {
+            return ((state.plan && state.plan.days) || []).slice().sort((a, b) => a - b);
+        }
+
+        function planMinutes() {
+            const [h, m] = (state.plan.time || '07:00').split(':').map(Number);
+            return h * 60 + m;
+        }
+
+        function formatPlanTime(hhmm) {
+            const [h, m] = (hhmm || '07:00').split(':').map(Number);
+            const d = new Date();
+            d.setHours(h, m, 0, 0);
+            return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        }
+
+        function isPlannedDay(date) {
+            return planDays().includes(weekdayIndex(date || new Date()));
+        }
+
+        // The next planned session after now, as "Wed 7:00 am" (or "today 6:00 pm").
+        function nextPlannedLabel() {
+            const days = planDays();
+            if (!days.length) return '';
+            const now = new Date();
+            for (let i = 0; i < 8; i++) {
+                const d = new Date(now);
+                d.setDate(now.getDate() + i);
+                if (!days.includes(weekdayIndex(d))) continue;
+                if (i === 0 && (now.getHours() * 60 + now.getMinutes() >= planMinutes() || hasWorkedOutToday())) continue;
+                const day = i === 0 ? 'today' : i === 1 ? 'tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short' });
+                return `${day} ${formatPlanTime(state.plan.time)}`;
+            }
+            return '';
+        }
+
+        function renderPlan() {
+            const days = planDays();
+            document.querySelectorAll('#plan-days .choice').forEach((b) => {
+                const on = days.includes(Number(b.dataset.d));
+                b.classList.toggle('selected', on);
+                b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            document.getElementById('plan-time').value = state.plan.time || '07:00';
+            const goal = state.weeklyGoal || 3;
+            const hint = document.getElementById('plan-hint');
+            if (!days.length) {
+                hint.textContent = 'Pick the days you mean to train. Today shows when a planned day comes round.';
+            } else {
+                const names = days.map((d) => DAY_NAMES[d].slice(0, 3)).join(', ');
+                const fewer = days.length < goal
+                    ? ` That's fewer days than your goal of ${goal} a week.`
+                    : '';
+                hint.textContent = `${names} at ${formatPlanTime(state.plan.time)}.${fewer}`;
+            }
+            document.getElementById('btn-plan-ics').disabled = !days.length;
+            renderPushStatus();
+        }
+
+        document.getElementById('plan-days').addEventListener('click', (e) => {
+            const b = e.target.closest('.choice');
+            if (!b) return;
+            const d = Number(b.dataset.d);
+            const days = new Set(planDays());
+            if (days.has(d)) days.delete(d); else days.add(d);
+            state.plan.days = [...days].sort((a, b2) => a - b2);
+            saveState();
+            renderPlan();
+            if (state.setupDone) renderHome();
+        });
+
+        document.getElementById('plan-time').addEventListener('change', (e) => {
+            if (!/^\d{2}:\d{2}$/.test(e.target.value)) return;
+            state.plan.time = e.target.value;
+            saveState();
+            renderPlan();
+            if (state.setupDone) renderHome();
+        });
+
+        // Text values in iCalendar escape backslash, semicolon, comma and newlines.
+        function icsText(str) {
+            return String(str).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+        }
+
+        function icsLocal(d) {
+            const p = (n) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
+        }
+
+        // One repeating event over the planned days. The start time is "floating" (no
+        // zone), so a calendar shows it at that clock time wherever the phone is.
+        function buildPlanIcs() {
+            const days = planDays();
+            const [h, m] = (state.plan.time || '07:00').split(':').map(Number);
+            const now = new Date();
+            let first = null;
+            for (let i = 0; i < 7 && !first; i++) {
+                const d = new Date(now);
+                d.setDate(now.getDate() + i);
+                d.setHours(h, m, 0, 0);
+                if (days.includes(weekdayIndex(d)) && d > now) first = d;
+            }
+            if (!first) { // every planned day this week has passed: next week's first one
+                first = new Date(now);
+                first.setDate(now.getDate() + 7);
+                first.setHours(h, m, 0, 0);
+                while (!days.includes(weekdayIndex(first))) first.setDate(first.getDate() + 1);
+            }
+            const url = `${location.origin}/personal-trainer/`;
+            const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+            const lines = [
+                'BEGIN:VCALENDAR',
+                'VERSION:2.0',
+                'PRODID:-//jorgecensi.com//Personal Trainer//EN',
+                'CALSCALE:GREGORIAN',
+                'METHOD:PUBLISH',
+                'BEGIN:VEVENT',
+                `UID:pt-plan-${Date.now()}@jorgecensi.com`,
+                `DTSTAMP:${stamp}`,
+                `DTSTART:${icsLocal(first)}`,
+                `DURATION:PT${effectiveDuration()}M`,
+                `RRULE:FREQ=WEEKLY;BYDAY=${days.map((d) => ICS_DAYS[d]).join(',')}`,
+                `SUMMARY:${icsText('Workout · Personal Trainer')}`,
+                `DESCRIPTION:${icsText(`Open ${url} — tired? A 5-minute minimum day still counts.`)}`,
+                `URL:${url}`,
+                'BEGIN:VALARM',
+                'ACTION:DISPLAY',
+                `DESCRIPTION:${icsText('Workout in 10 minutes')}`,
+                'TRIGGER:-PT10M',
+                'END:VALARM',
+                'END:VEVENT',
+                'END:VCALENDAR'
+            ];
+            return lines.join('\r\n') + '\r\n';
+        }
+
+        document.getElementById('btn-plan-ics').addEventListener('click', () => {
+            if (!planDays().length) return;
+            const blob = new Blob([buildPlanIcs()], { type: 'text/calendar' });
+            // A download (not the share sheet): iOS and Android both open a .ics
+            // download straight into "Add to calendar".
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'personal-trainer-plan.ics';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        });
+
+        // =====================================================
+        // Push reminders
+        // =====================================================
+        // GitHub Pages is static, so reminders come from a small Cloudflare Worker
+        // (personal-trainer/push-worker/). It keeps the subscription, the plan and this
+        // week's count, and sends a Web Push at the planned time plus at most one
+        // nudge a week when the week falls behind. Opt-in only, from Settings.
+        const PUSH_SERVER = 'https://pt-push.jorgecensi.com';
+        function pushServer() {
+            try {
+                const o = JSON.parse(localStorage.getItem('pt-push-server') || 'null');
+                if (typeof o === 'string' && /^https?:\/\//.test(o)) return o.replace(/\/$/, '');
+            } catch (e) { /* fall through */ }
+            return PUSH_SERVER;
+        }
+        function pushSupported() {
+            return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+        }
+        function isIOS() {
+            return /iPad|iPhone|iPod/.test(navigator.userAgent)
+                || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        }
+        function isStandalone() {
+            return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+        }
+        function b64urlToBytes(str) {
+            const pad = '='.repeat((4 - (str.length % 4)) % 4);
+            const raw = atob((str + pad).replace(/-/g, '+').replace(/_/g, '/'));
+            return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+        }
+        function localDateKey(ts) {
+            const d = new Date(ts === undefined ? Date.now() : ts);
+            const p = (n) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        }
+        // What the server needs to decide when to remind: never the workout log itself.
+        function pushPayload() {
+            const last = sessionTimestamps().reduce((m, t) => Math.max(m, t), 0);
+            return {
+                plan: { days: planDays(), time: state.plan.time || '07:00' },
+                tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+                goal: state.weeklyGoal || 3,
+                week: localDateKey(weekStartTs()),
+                done: workoutsThisWeek(),
+                lastDay: last ? localDateKey(last) : null
+            };
+        }
+        async function currentPushSubscription() {
+            if (!pushSupported()) return null;
+            const reg = await navigator.serviceWorker.getRegistration('/personal-trainer/');
+            return reg ? reg.pushManager.getSubscription() : null;
+        }
+        async function postPush(path, body) {
+            const res = await fetch(pushServer() + path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            if (!res.ok) throw new Error(`push server ${res.status}`);
+            return res;
+        }
+
+        // Keep the server's copy of the plan and this week's count current. Cheap to
+        // call often: it only sends when something it uses has changed.
+        function pushSync(force) {
+            if (!state.pushOn || !pushSupported()) return;
+            const payload = pushPayload();
+            const key = JSON.stringify(payload);
+            if (!force && key === state.pushSyncKey) return;
+            currentPushSubscription().then((sub) => {
+                if (!sub) { state.pushOn = false; saveState(); renderPushStatus(); return; }
+                return postPush('/subscribe', Object.assign({ subscription: sub.toJSON() }, payload)).then(() => {
+                    state.pushSyncKey = key;
+                    saveState();
+                });
+            }).catch(() => { /* offline: try again on the next change */ });
+        }
+
+        async function enablePush() {
+            if (!planDays().length) {
+                showToast('<div><strong>Pick your planned days first</strong><br>Reminders come at your planned time.</div>', 3200);
+                return;
+            }
+            const perm = await Notification.requestPermission();
+            if (perm !== 'granted') { renderPushStatus(); return; }
+            let key;
+            try {
+                const res = await fetch(pushServer() + '/vapid-public-key');
+                if (!res.ok) throw new Error(String(res.status));
+                key = (await res.json()).key;
+                if (!key) throw new Error('no key');
+            } catch (e) {
+                showToast('<div><strong>Couldn’t reach the reminder server</strong><br>Try again in a while.</div>', 3600);
+                return;
+            }
+            const reg = await navigator.serviceWorker.ready;
+            let sub = await reg.pushManager.getSubscription();
+            if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(key) });
+            const payload = pushPayload();
+            await postPush('/subscribe', Object.assign({ subscription: sub.toJSON() }, payload));
+            state.pushOn = true;
+            state.pushSyncKey = JSON.stringify(payload);
+            saveState();
+            showToast('<div><strong>🔔 Reminders on</strong><br>At your planned time, plus a nudge if the week falls behind.</div>', 3200);
+        }
+
+        async function disablePush() {
+            const sub = await currentPushSubscription().catch(() => null);
+            if (sub) {
+                await postPush('/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
+                await sub.unsubscribe().catch(() => {});
+            }
+            state.pushOn = false;
+            state.pushSyncKey = null;
+            saveState();
+        }
+
+        function renderPushStatus() {
+            const status = document.getElementById('push-status');
+            const btn = document.getElementById('btn-push');
+            const test = document.getElementById('btn-push-test');
+            if (!status) return;
+            test.hidden = true;
+            if (!pushSupported()) {
+                btn.hidden = true;
+                status.textContent = isIOS() && !isStandalone()
+                    ? 'On iPhone, reminders need the app on your Home Screen (Share → Add to Home Screen) and iOS 16.4 or later. Calendar export works either way.'
+                    : 'This browser can’t show reminders. Calendar export still works.';
+                return;
+            }
+            btn.hidden = false;
+            if (Notification.permission === 'denied') {
+                btn.disabled = true;
+                btn.textContent = '🔔 Reminders blocked';
+                status.textContent = 'Notifications are blocked for this site. Allow them in your browser or phone settings, then come back here.';
+                return;
+            }
+            btn.disabled = false;
+            if (state.pushOn) {
+                const days = planDays().map((d) => DAY_NAMES[d].slice(0, 3)).join(', ');
+                btn.textContent = '🔕 Turn off reminders';
+                status.textContent = days
+                    ? `On: ${days} at ${formatPlanTime(state.plan.time)}, plus one nudge a week if you fall behind.`
+                    : 'On, but no planned days are picked, so only the weekly nudge can come.';
+                test.hidden = false;
+            } else {
+                btn.textContent = '🔔 Turn on reminders';
+                status.textContent = 'Off. Get a reminder at your planned time, and one gentle nudge if the week falls behind.';
+            }
+        }
+
+        document.getElementById('btn-push').addEventListener('click', async () => {
+            const btn = document.getElementById('btn-push');
+            btn.disabled = true;
+            try {
+                if (state.pushOn) await disablePush();
+                else await enablePush();
+            } catch (e) {
+                showToast('<div><strong>Couldn’t change reminders</strong><br>Try again in a while.</div>', 3200);
+            } finally {
+                renderPushStatus();
+            }
+        });
+
+        document.getElementById('btn-push-test').addEventListener('click', async () => {
+            try {
+                const sub = await currentPushSubscription();
+                if (!sub) throw new Error('no subscription');
+                await postPush('/test', { endpoint: sub.endpoint });
+                showToast('<div><strong>🔔 Test sent</strong><br>It should arrive in a few seconds.</div>', 2600);
+            } catch (e) {
+                showToast('<div><strong>Couldn’t send a test</strong><br>Try turning reminders off and on again.</div>', 3200);
+            }
+        });
+
         // ---- Settings ----
         // Prime every control from state before the screen is shown. Once setup is
         // done the same section is the Settings tab, so it also flips into that mode.
@@ -4716,6 +5540,7 @@ permalink: /personal-trainer/
             populateVoicePicker();
             markSelected('setup-haptics', state.haptics ? 'on' : 'off');
             renderBackupStatus();
+            renderPlan();
             if (state.level) markSelected('setup-level', state.level);
             document.getElementById('setup').classList.toggle('settings-mode', !!state.setupDone);
         }
@@ -5009,8 +5834,13 @@ permalink: /personal-trainer/
             navigate('preview');
         });
         document.getElementById('btn-regenerate').addEventListener('click', () => {
-            currentWorkout = generateWorkout();
+            currentWorkout = currentWorkout && currentWorkout.minimum ? generateMinimumWorkout() : generateWorkout();
             renderPreview();
+        });
+        document.getElementById('btn-minimum').addEventListener('click', () => {
+            currentWorkout = generateMinimumWorkout();
+            renderPreview();
+            navigate('preview');
         });
 
         // How "maxed out" the streak glow is, 0..1. Climbs at a constant rate (one even
@@ -5111,6 +5941,12 @@ permalink: /personal-trainer/
         // it names the shape the app would pick right now and why, so the decision is
         // visible rather than a surprise when the workout appears.
         function sessionTypeNote() {
+            const ramp = rampState();
+            const capped = ramp && (state.duration || 25) > ramp.cap ? ` Ramp-in: ${ramp.cap} min for now.` : '';
+            return baseSessionTypeNote() + capped;
+        }
+
+        function baseSessionTypeNote() {
             const t = state.sessionType || 'auto';
             if (t !== 'auto') return SESSION_TYPE_NOTES[t] || SESSION_TYPE_NOTES.mixed;
             const c = chooseSessionType();
@@ -5127,42 +5963,101 @@ permalink: /personal-trainer/
             const wEl = document.getElementById('stat-workouts');
             const sEl = document.getElementById('stat-streak');
             homeCountFrom = { workouts: parseInt(wEl.textContent, 10) || 0, streak: parseInt(sEl.textContent, 10) || 0 };
+            const goal = state.weeklyGoal || 3;
+            const done = workoutsThisWeek();
+            const weeks = weekStreak();
             wEl.textContent = state.history.length;
-            sEl.textContent = state.streak;
-            applyStreakGlow(state.streak);
+            sEl.textContent = weeks;
+            // The glow was tuned in sessions; a week that meets the goal is worth `goal`
+            // of them, so a long weekly streak still climbs the same colour journey.
+            applyStreakGlow(weeks * goal);
             markSelected('home-duration', state.duration);
             refreshSessionTypeUI();
             document.getElementById('checkin-prompt').hidden = !checkinDue();
 
-            const goal = state.weeklyGoal || 3;
-            const done = workoutsThisWeek();
-            document.getElementById('week-segs').innerHTML =
-                Array.from({ length: goal }, (_, i) => `<div class="${i < done ? 'done' : ''}"></div>`).join('');
+            renderWeekHero(done, goal, weeks);
             document.getElementById('week-label').textContent =
-                done >= goal ? 'Goal met 🎉' : `${done} of ${goal} workouts`;
+                `Best ${bestWeekStreak()} week${bestWeekStreak() === 1 ? '' : 's'}`;
 
             document.getElementById('home-heatmap').innerHTML = heatmapHtml();
             renderHeroGreeting(done, goal);
+            renderRampNote();
             renderFreezeButton();
+            pushSync();
         }
+
+        // The ring: one arc per session in the goal, lit as the week fills.
+        function renderWeekHero(done, goal, weeks) {
+            const r = 42;
+            const c = 2 * Math.PI * r;
+            const gap = goal > 1 ? 14 : 0;
+            const seg = c / goal;
+            document.getElementById('week-ring-segs').innerHTML = Array.from({ length: goal }, (_, i) =>
+                `<circle class="wr-seg${i < done ? ' done' : ''}" cx="50" cy="50" r="${r}"
+                    stroke-dasharray="${Math.max(1, seg - gap).toFixed(2)} ${(c - Math.max(1, seg - gap)).toFixed(2)}"
+                    stroke-dashoffset="${(-(i * seg) - gap / 2).toFixed(2)}"></circle>`).join('');
+            const met = done >= goal;
+            const ring = document.getElementById('week-ring');
+            ring.classList.toggle('met', met);
+            document.getElementById('week-done').textContent = done;
+            document.getElementById('week-goal').textContent = goal;
+            document.getElementById('week-hero-title').textContent = met ? 'Week done 🎉' : `${done} of ${goal} this week`;
+
+            const left = goal - done;
+            const days = daysLeftInWeek();
+            const streakTxt = weeks > 0 ? `${weeks}-week streak` : '';
+            let sub;
+            if (met) {
+                sub = weeks > 1 ? `🔥 ${streakTxt}. Anything more is a bonus.` : 'Goal met. Anything more is a bonus.';
+            } else if (weekStreakAtRisk()) {
+                sub = `${left} more keeps your 🔥 ${streakTxt} going · ${days} day${days === 1 ? '' : 's'} left`;
+            } else {
+                sub = `${left} more to meet your goal · ${days} day${days === 1 ? '' : 's'} left`;
+            }
+            document.getElementById('week-hero-sub').textContent = sub;
+            ring.setAttribute('aria-label', `${done} of ${goal} sessions this week${weeks ? `, ${weeks}-week streak` : ''}`);
+        }
+
+        // Shown during a ramp-in, and the session before one starts.
+        function renderRampNote() {
+            const el = document.getElementById('ramp-note');
+            const ramp = rampState();
+            if (!ramp) { el.hidden = true; el.innerHTML = ''; return; }
+            const end = new Date(ramp.endTs - 1).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            const lead = ramp.pending
+                ? (state.history.length ? '🌱 Welcome back. Your next two weeks ramp in gently' : '🌱 Your first two weeks ramp in gently')
+                : `🌱 Ramp-in · day ${ramp.day} of ${RAMP_DAYS}`;
+            const capNote = (state.duration || 25) > ramp.cap ? `sessions are capped at ${ramp.cap} min and` : 'sessions are';
+            el.innerHTML = `${lead}: ${capNote} a little lighter until ${escapeHtml(end)}, so you finish wanting more.`
+                + '<button class="info-link" id="btn-ramp-skip">End it early</button>';
+            el.hidden = false;
+        }
+
+        document.getElementById('ramp-note').addEventListener('click', (e) => {
+            if (!e.target.closest('#btn-ramp-skip')) return;
+            if (!window.confirm('End the ramp-in? Sessions go back to your full length and doses.')) return;
+            skipRamp();
+            renderHome();
+        });
 
         // The hero speaks to where you actually are: mid-streak, already done for the
         // day, goal met, or just starting out.
         function renderHeroGreeting(done, goal) {
             const greet = document.getElementById('hero-greet');
             const sub = document.getElementById('hero-sub');
+            const next = nextPlannedLabel();
             if (hasWorkedOutToday()) {
                 greet.textContent = 'Done for today';
                 sub.textContent = 'Feeling good? There’s nothing stopping a second round.';
-            } else if (state.streak > 1) {
-                greet.textContent = `Day ${state.streak + 1} of your streak`;
-                sub.textContent = 'Keep it going — pick a length and go.';
+            } else if (isPlannedDay()) {
+                greet.textContent = 'Today’s a planned day';
+                sub.textContent = `You planned ${formatPlanTime(state.plan.time)}. Short on energy? The minimum day counts.`;
             } else if (done >= goal) {
-                greet.textContent = 'Weekly goal met 🎉';
-                sub.textContent = 'Anything from here is a bonus.';
+                greet.textContent = 'Ready when you are';
+                sub.textContent = next ? `Next planned: ${next}.` : 'Pick a length and go.';
             } else {
                 greet.textContent = 'Ready when you are';
-                sub.textContent = 'Pick a length and go.';
+                sub.textContent = next ? `Pick a length and go. Next planned: ${next}.` : 'Pick a length and go.';
             }
         }
 
@@ -5465,7 +6360,7 @@ permalink: /personal-trainer/
         function renderPreview() {
             const w = currentWorkout;
             const list = document.getElementById('preview-list');
-            const section = (title, exs) => `
+            const section = (title, exs) => !exs.length ? '' : `
                 <div class="section-title">${title}</div>
                 ${exs.map((ex) => {
                     const hasVideo = !!youtubeId(linkFor(ex.id));
@@ -5487,9 +6382,15 @@ permalink: /personal-trainer/
             // When Auto chose the shape, name it here too — the user didn't pick this, so
             // the preview shouldn't be the first place they notice it's a stretch day.
             const AUTO_SHAPE = { core: 'a core session', mixed: 'a mixed session', mobility: 'a mobility day' };
-            const autoNote = w.requestedType === 'auto'
+            const autoNote = (w.requestedType === 'auto'
                 ? `<p class="muted-note mb-2">🧠 Auto picked <strong class="txt-strong">${AUTO_SHAPE[w.sessionType] || 'a session'}</strong> for you.</p>`
-                : '';
+                : '')
+                + (w.ramp
+                    ? `<p class="muted-note mb-2">🌱 Ramp-in day ${w.ramp.day} of ${RAMP_DAYS}: ${w.ramp.capped ? `capped at ${w.ramp.cap} min and ` : ''}a little lighter, so you finish wanting more.</p>`
+                    : '')
+                + (w.minimum
+                    ? '<p class="muted-note mb-2">🌱 Counts toward your week. It won’t change your scores.</p>'
+                    : '');
             list.innerHTML =
                 `<p class="muted-note mb-2">≈ ${mins} min · ${exCount} exercises${w.rounds > 1 ? ` × ${w.rounds} rounds` : ''} · ${levelLabel()} level · tap ▶ to preview</p>` +
                 autoNote +
@@ -6092,8 +6993,11 @@ permalink: /personal-trainer/
             const prospectStreak = prev && streakContinues(prev.ts, Date.now()) ? state.streak + 1 : 1;
             const goal = state.weeklyGoal || 3;
             const doneThisWeek = workoutsThisWeek() + 1;
+            const streakWeeks = weekStreak() + (doneThisWeek === goal ? 1 : 0);
             document.getElementById('complete-motivate').textContent =
-                `🔥 Streak ${prospectStreak} · ${Math.min(doneThisWeek, goal)} of ${goal} this week${doneThisWeek >= goal ? ' — goal met! 🎉' : ''}`;
+                `${Math.min(doneThisWeek, goal)} of ${goal} this week${doneThisWeek >= goal ? ' — goal met! 🎉' : ''}`
+                + (streakWeeks > 0 ? ` · 🔥 ${streakWeeks}-week streak` : '')
+                + (currentWorkout.minimum ? ' · Minimum days don’t change your scores.' : '');
             currentWorkout.prospectStreak = prospectStreak;
 
             document.getElementById('player-bar').style.width = '100%';
@@ -6123,7 +7027,11 @@ permalink: /personal-trainer/
         document.querySelectorAll('#complete [data-fb]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const fb = btn.dataset.fb;
-                const delta = FEEDBACK_DELTA[fb];
+                // A ramp-in caps "too easy" at the "just right" step: the point of the
+                // first two weeks is to finish wanting more, not to climb fast.
+                const rampEasy = !!currentWorkout.ramp && fb === 'easy';
+                const delta = rampEasy ? FEEDBACK_DELTA.right : FEEDBACK_DELTA[fb];
+                const weekMetBefore = workoutsThisWeek() >= (state.weeklyGoal || 3);
                 // Snapshot what a reward would be measured against, before we mutate.
                 const beforeTier = { core: tierCap(state.prog.core), pilates: tierCap(state.prog.pilates), mobility: tierCap(state.prog.mobility) };
                 const beforeStreak = state.streak;
@@ -6135,13 +7043,19 @@ permalink: /personal-trainer/
                 const trained = new Set(currentWorkout.items
                     .filter((it) => it.kind === 'work')
                     .map((it) => it.ex.disc));
-                ['core', 'pilates', 'mobility'].forEach((disc) => {
-                    if (!trained.has(disc)) return;
-                    state.prog[disc] = Math.max(0, Math.min(MAX_SCORE, state.prog[disc] + delta));
-                });
+                // A minimum day is there to keep the habit, not to train: it moves no score.
+                if (!currentWorkout.minimum) {
+                    ['core', 'pilates', 'mobility'].forEach((disc) => {
+                        if (!trained.has(disc)) return;
+                        state.prog[disc] = Math.max(0, Math.min(MAX_SCORE, state.prog[disc] + delta));
+                    });
+                }
 
                 const prev = state.history[state.history.length - 1];
                 const now = Date.now();
+                // The first workout of a pending ramp-in starts its two weeks.
+                const ramp = rampState(now);
+                if (ramp && ramp.pending) state.rampStartTs = now;
                 state.streak = prev && streakContinues(prev.ts, now) ? state.streak + 1 : 1;
 
                 state.history.push({
@@ -6155,9 +7069,11 @@ permalink: /personal-trainer/
                     type: currentWorkout.sessionType,
                     level: levelLabel()
                 });
-                state.lastExerciseIds = currentWorkout.main
-                    .concat(currentWorkout.mobility || [])
-                    .map((e) => e.id);
+                if (!currentWorkout.minimum) {
+                    state.lastExerciseIds = currentWorkout.main
+                        .concat(currentWorkout.mobility || [])
+                        .map((e) => e.id);
+                }
                 // Fold this session's work into the running muscle balance so the next
                 // workouts can steer toward whatever regions it left behind. The two
                 // ledgers are credited separately and never see each other's items.
@@ -6189,6 +7105,10 @@ permalink: /personal-trainer/
 
                 // Queue every reward toast so they play in turn, not on top of each other.
                 const toasts = [];
+                if (rampEasy) toasts.push(
+                    '<div><strong>🌱 Too easy is the plan for now</strong><br>Ramp-in scores rise +4 a session. Full steps come back when it ends.</div>');
+                if (!weekMetBefore && workoutsThisWeek() >= (state.weeklyGoal || 3)) toasts.push(
+                    `<div><strong>🎉 Week done</strong><br>${weekStreak()}-week streak.</div>`);
                 tierUps.forEach((d) => toasts.push(
                     `<div><strong>⭐ Tier up!</strong><br>${DISC_NAMES[d]} → Tier ${tierCap(state.prog[d])} of 5</div>`));
                 if (streakMilestone) toasts.push(
@@ -7426,14 +8346,44 @@ permalink: /personal-trainer/
                 return;
             }
             const totalMins = state.history.reduce((t, h) => t + h.mins, 0);
+            const activeMins = (state.activities || []).reduce((t, a) => t + (a.mins || 0), 0);
             // Grouped by month so a long log reads as a timeline rather than one
-            // undifferentiated run of rows.
+            // undifferentiated run of rows. Logged activities interleave by date.
             let lastMonth = null;
-            const rows = state.history.slice().reverse().map((h) => {
-                const d = new Date(h.ts);
+            const entries = state.history.map((h) => ({ h }))
+                .concat((state.activities || []).map((a, i) => ({ a, i })))
+                .sort((x, y) => ((y.h || y.a).ts - (x.h || x.a).ts));
+            const rows = entries.map((e) => {
+                const d = new Date((e.h || e.a).ts);
                 const month = d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
                 const header = month === lastMonth ? '' : `<div class="section-title">${month}</div>`;
                 lastMonth = month;
+                const when = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+                if (e.a) {
+                    const k = ACTIVITY_KINDS[e.a.kind] || ACTIVITY_KINDS.other;
+                    return header + `
+                <div class="hist-item">
+                    <span class="fb">${k.emoji}</span>
+                    <div>
+                        <div class="what">${k.label} · counts toward your week</div>
+                        <div class="when">${when}</div>
+                    </div>
+                    <span class="mins">${e.a.mins} min</span>
+                    <button class="hist-del" data-del-activity="${e.a.ts}" aria-label="Remove ${k.label.toLowerCase()} on ${when}">✕</button>
+                </div>`;
+                }
+                const h = e.h;
+                if (h.type === 'minimum') {
+                    return header + `
+                <div class="hist-item">
+                    <span class="fb">🌱</span>
+                    <div>
+                        <div class="what">Minimum day · ${h.count} easy moves</div>
+                        <div class="when">${when}</div>
+                    </div>
+                    <span class="mins">${h.mins} min</span>
+                </div>`;
+                }
                 return header + `
                 <div class="hist-item">
                     <span class="fb">${FB_EMOJI[h.fb] || '💪'}</span>
@@ -7445,7 +8395,7 @@ permalink: /personal-trainer/
                 </div>`;
             }).join('');
             list.innerHTML =
-                `<div class="muted-note mb-2">🔥 Best streak ${Math.max(state.bestStreak || 0, state.streak)} · ⏱️ ${totalMins} min total</div>` + rows;
+                `<div class="muted-note mb-2">🔥 Best streak ${bestWeekStreak()} week${bestWeekStreak() === 1 ? '' : 's'} · ⏱️ ${totalMins} min trained${activeMins ? ` · 🚲 ${activeMins} min active` : ''}</div>` + rows;
         }
 
         // 12-week "don't break the chain" grid: one cell per day, lit when you trained,
@@ -7453,8 +8403,8 @@ permalink: /personal-trainer/
         // on a day spent from a streak freeze instead of an actual workout.
         function heatmapHtml() {
             const counts = {};
-            state.history.forEach((h) => {
-                const d = new Date(h.ts);
+            sessionTimestamps().forEach((ts) => {
+                const d = new Date(ts);
                 d.setHours(0, 0, 0, 0);
                 counts[d.getTime()] = (counts[d.getTime()] || 0) + 1;
             });
@@ -7494,6 +8444,7 @@ permalink: /personal-trainer/
             // Deliberately no renderSettings() here: the onboarding defaults are already
             // in the markup, and priming the voice picker would reach for the speech APIs
             // before anything has asked for them.
+            renderPlan();
             show('setup');
         }
         requestPersistentStorage();

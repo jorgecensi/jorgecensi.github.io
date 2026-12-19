@@ -20,8 +20,8 @@ const SHOTS = process.env.SHOTS_DIR;
 
     // 1. streak=0 renders the dim/desaturated "ember" look, plain default ring, no pulse/shine.
     const zeroState = await page.evaluate(() => {
-        state.streak = 0;
         renderHome();
+        applyStreakGlow(0);
         const ico = document.getElementById('stat-streak-ico');
         const badge = document.getElementById('stat-streak-badge');
         return {
@@ -57,8 +57,8 @@ const SHOTS = process.env.SHOTS_DIR;
     // 3. Ring border/glow gets visibly stronger with streak (alpha channel + blur radius climb)
     const ringAt = await page.evaluate(() => {
         const extract = (s) => {
-            state.streak = s;
             renderHome();
+            applyStreakGlow(s);
             const badge = document.getElementById('stat-streak-badge');
             return { border: badge.style.borderColor, shadow: badge.style.boxShadow || getComputedStyle(badge).getPropertyValue('--ring-glow-a') };
         };
@@ -85,8 +85,8 @@ const SHOTS = process.env.SHOTS_DIR;
     const thresholds = await page.evaluate(() => {
         const results = {};
         [1, 19, 20, 21, 59, 60, 61].forEach((s) => {
-            state.streak = s;
             renderHome();
+            applyStreakGlow(s);
             const badge = document.getElementById('stat-streak-badge');
             results[s] = { pulse: badge.classList.contains('streak-pulse'), shine: badge.classList.contains('streak-shine') };
         });
@@ -112,15 +112,16 @@ const SHOTS = process.env.SHOTS_DIR;
     // Screenshots for visual review across the curve
     const shotStreaks = [0, 1, 2, 5, 10, 20, 30, 60, 100];
     for (const s of shotStreaks) {
-        await page.evaluate((v) => { state.streak = v; renderHome(); }, s);
+        await page.evaluate((v) => { renderHome(); applyStreakGlow(v); }, s);
         await page.waitForTimeout(400);
         const el = await page.$('.stat.accent-orange');
         await el.screenshot({ path: `${SHOTS}/streak-badge-${String(s).padStart(3, '0')}.png` });
     }
 
     // stat value text stays in sync
-    const valueText = await page.evaluate(() => { state.streak = 7; renderHome(); return document.getElementById('stat-streak').textContent; });
-    assert(valueText === '7', 'stat-streak value text in sync, got ' + valueText);
+    // The stat counts weeks that met the goal now (weekStreak()), not the daily run.
+    const [valueText, weeks] = await page.evaluate(() => { renderHome(); return [document.getElementById('stat-streak').textContent, String(weekStreak())]; });
+    assert(valueText === weeks, 'stat-streak shows the week streak, got ' + valueText + ' vs ' + weeks);
 
     if (errors.length) {
         console.log('PAGE ERRORS:', errors);

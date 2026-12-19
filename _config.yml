@@ -23,3 +23,4 @@ exclude:
   - Gemfile.lock
   - README.md
   - tools
+  - personal-trainer/push-worker
