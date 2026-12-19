@@ -15,7 +15,7 @@ crons = ["*/15 * * * *"]
 # Create with: npx wrangler kv namespace create SUBS — then paste the id here.
 [[kv_namespaces]]
 binding = "SUBS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "4b46251d331048369943f2520e8311b1"
 
 [vars]
 ALLOWED_ORIGINS = "https://jorgecensi.com"
