@@ -22,6 +22,9 @@
     <link rel="manifest" href="{% if lang == 'pt-BR' %}/binary/manifest-pt-BR.json{% else %}/binary/manifest.json{% endif %}">
     {% endif %}
     {% seo title=false %}
+    {% if page.ref %}{% assign lang_pages = site.pages | where: "ref", page.ref %}{% for p in lang_pages %}
+    <link rel="alternate" hreflang="{{ p.lang | default: 'en' }}" href="{{ p.url | absolute_url }}">{% if p.lang == "en" %}
+    <link rel="alternate" hreflang="x-default" href="{{ p.url | absolute_url }}">{% endif %}{% endfor %}{% endif %}
 </head>
 
 <body{% if page.hide_site_chrome %} class="no-site-chrome"{% endif %}>
@@ -36,17 +39,24 @@
             </button>
             <div id="my-nav" class="collapse navbar-collapse">
                 <ul class="navbar-nav ms-auto">
+                    {% if lang == 'pt-BR' %}{% assign home_url = "/pt-BR/" %}{% assign projects_url = "/pt-BR/projetos/" %}{% assign blog_url = "/pt-BR/blog" %}{% else %}{% assign home_url = "/" %}{% assign projects_url = "/projects/" %}{% assign blog_url = "/blog" %}{% endif %}
                     <li class="nav-item">
-                        <a class="nav-link" href="{% if lang == 'pt-BR' %}/pt-BR/{% else %}/{% endif %}">{{ t.nav.home }}</a>
+                        <a class="nav-link" href="{{ home_url }}#services">{{ t.nav.services }}</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{% if lang == 'pt-BR' %}/pt-BR/#about{% else %}/#about{% endif %}">{{ t.nav.about }}</a>
+                        <a class="nav-link" href="{{ home_url }}#work">{{ t.nav.work }}</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{% if lang == 'pt-BR' %}/pt-BR/#apps{% else %}/#apps{% endif %}">{{ t.nav.apps }}</a>
+                        <a class="nav-link" href="{{ home_url }}#about">{{ t.nav.about }}</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{% if lang == 'pt-BR' %}/pt-BR/blog{% else %}/blog{% endif %}">{{ t.nav.blog }}</a>
+                        <a class="nav-link" href="{{ projects_url }}">{{ t.nav.projects }}</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ blog_url }}">{{ t.nav.blog }}</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ home_url }}#contact">{{ t.nav.contact }}</a>
                     </li>
                     <li class="nav-item ms-lg-3 nav-social">
                         <a class="nav-link" href="https://github.com/jorgecensi" target="_blank" rel="noopener noreferrer" title="GitHub"><i class="fab fa-github"></i></a>

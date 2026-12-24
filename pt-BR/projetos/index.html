@@ -1,0 +1,15 @@
+---
+layout: wrapper
+title: Projetos paralelos - Jorge Censi
+description: "Apps e jogos que o Jorge Censi faz no tempo livre: PWAs, jogos, ferramentas de música e um jogo de cidade conectado ao Strava."
+lang: pt-BR
+locale: pt_BR
+ref: projects
+---
+{% assign t = site.data.translations.pt-BR %}
+<section class="apps-section">
+    <h1>{{ t.projects_page.heading }}</h1>
+    <p>{{ t.projects_page.subtitle }}</p>
+    {% include project-cards.html %}
+    <p><a href="/pt-BR/" class="read-more">{{ t.projects_page.back_home }}</a></p>
+</section>

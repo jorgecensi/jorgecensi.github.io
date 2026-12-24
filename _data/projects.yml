@@ -1,0 +1,234 @@
+# Side projects shown on the home page (featured: true) and on the full projects page.
+# Each entry carries its English and pt-BR text so both languages stay in sync.
+- url: /conquerors/
+  icon: 🏁
+  featured: true
+  en:
+    title: Conquerors
+    desc: Turn your city into a game board. Connects to Strava, maps every street you've run or ridden as conquered tiles, and sends you on quests to places you've never been.
+    tag: Game
+  pt-BR:
+    title: Conquerors
+    desc: Transforme sua cidade num tabuleiro. Conecta ao Strava, marca cada rua que você correu ou pedalou como território conquistado e propõe missões para lugares onde você nunca esteve (em inglês).
+    tag: Game
+- url: /chroma/
+  icon: 🌈
+  featured: true
+  en:
+    title: Chroma
+    desc: See the music. Listens through the mic and turns notes, chords and beats into colour, using music theory and colour theory. Made for deaf and hard-of-hearing music lovers.
+    tag: PWA
+  pt-BR:
+    title: Chroma
+    desc: Veja a música. Ouve pelo microfone e transforma notas, acordes e batidas em cores, usando teoria musical e teoria das cores. Feito para pessoas surdas e com deficiência auditiva que amam música.
+    tag: PWA
+- url: /cyber-quest/
+  icon: 🛡️
+  featured: true
+  en:
+    title: Cyber Quest
+    desc: 'A hacker crew is after a game studio''s launch, and you''re the new security analyst. Learn real security from your mentor, then fight live attacks in a terminal: phishing waves, password guessing, cryptominers, ransomware.'
+    tag: Game
+  pt-BR:
+    title: Cyber Quest
+    desc: 'Um grupo de hackers quer o lançamento de um estúdio de games, e você é o novo analista de segurança. Aprenda segurança de verdade com sua mentora e enfrente ataques ao vivo num terminal: phishing, adivinhação de senhas, mineradores e ransomware (em inglês).'
+    tag: Game
+- url: /personal-trainer/
+  icon: 💪
+  featured: true
+  en:
+    title: Personal Trainer
+    desc: Adaptive core fitness and mat pilates workouts that progress with you. Rate each session and the next one adjusts. Works offline.
+    tag: PWA
+  pt-BR:
+    title: Personal Trainer
+    desc: Treinos adaptativos de core e mat pilates que evoluem com você. Avalie cada sessão e a próxima se ajusta. Funciona offline.
+    tag: PWA
+- url: /gif-grab/
+  icon: 🎞️
+  featured: true
+  en:
+    title: GIF Grab
+    desc: Paste a link to an X (Twitter) post and save its GIF, as the original MP4 or converted on your device into a real .gif you can post anywhere.
+    tag: PWA
+  pt-BR:
+    title: GIF Grab
+    desc: Cole o link de um post do X (Twitter) e salve o GIF, como o MP4 original ou convertido no seu aparelho em um .gif de verdade para postar onde quiser (em inglês).
+    tag: PWA
+- url: /music-theory/
+  icon: 🎹
+  featured: true
+  en:
+    title: Music Theory
+    desc: Learn scales, chords, and intervals on an interactive piano keyboard. Tap any key to hear it, select a scale to see it light up. Works offline.
+    tag: Music PWA
+  pt-BR:
+    title: Music Theory
+    desc: Aprenda escalas, acordes e intervalos em um teclado de piano interativo. Toque qualquer tecla para ouvir, selecione uma escala para vê-la acender. Funciona offline.
+    tag: PWA de Música
+- url: /binary/
+  icon: 🧩
+  featured: false
+  en:
+    title: Binary Puzzle
+    desc: A logic puzzle game where you fill a grid with 0s and 1s. Sounds simple? Give it a try.
+    tag: Puzzle Game
+  pt-BR:
+    title: Puzzle Binário
+    desc: Um jogo de lógica onde você preenche uma grade com 0s e 1s. Parece simples? Tenta aí.
+    tag: Jogo de Lógica
+  url_pt: /pt-BR/binary/
+- url: /crossfit-timer/
+  icon: ⏱️
+  featured: false
+  en:
+    title: CrossFit Timer
+    desc: AMRAP, EMOM, Tabata, Custom — all the timers you need for a proper workout. Works offline too.
+    tag: PWA
+  pt-BR:
+    title: Timer CrossFit
+    desc: AMRAP, EMOM, Tabata, Personalizado — todos os timers que você precisa para um treino de verdade. Funciona offline também.
+    tag: PWA
+- url: /curator/
+  icon: 📺
+  featured: false
+  en:
+    title: Curator
+    desc: Your personal YouTube feed. No algorithm, no recommendations — you decide what's in it. Works offline as a PWA.
+    tag: PWA
+  pt-BR:
+    title: Curator
+    desc: Seu feed pessoal do YouTube. Sem algoritmo, sem recomendações — você decide o que entra. Funciona offline como PWA.
+    tag: PWA
+- url: /auto-runner/
+  icon: 🏃
+  featured: false
+  en:
+    title: Auto Runner
+    desc: 2-player co-op side-scroller. Tap your side to jump. One hit and you both restart — survive together.
+    tag: Game
+  pt-BR:
+    title: Auto Runner
+    desc: Jogo cooperativo para 2 jogadores em side-scroller. Toque no seu lado para pular. Um erro e os dois reiniciam — sobrevivam juntos.
+    tag: Jogo
+- url: /flappy/
+  icon: 🐦
+  featured: false
+  en:
+    title: Flappy Bird
+    desc: The classic game that ruined everyone's productivity. Now available as a PWA on your phone.
+    tag: Game
+  pt-BR:
+    title: Flappy Bird
+    desc: O jogo clássico que acabou com a produtividade de todo mundo. Agora disponível como PWA no seu celular.
+    tag: Jogo
+- url: /tennis-planner/
+  icon: 🎾
+  featured: false
+  en:
+    title: Tennis Planner
+    desc: Plan your Wednesday tennis sessions, track who's available each week, and split court costs automatically.
+    tag: PWA
+  pt-BR:
+    title: Tennis Planner
+    desc: Planeje suas sessões de tênis de quarta, acompanhe quem está disponível e divida os custos da quadra automaticamente.
+    tag: PWA
+- url: /synth/
+  icon: 🎹
+  featured: false
+  en:
+    title: Synth
+    desc: An 8-step synthesizer with a step sequencer and piano keyboard. Tweak the sound, play it live, install it on your phone.
+    tag: Synth PWA
+  pt-BR:
+    title: Sintetizador
+    desc: Um sintetizador de 8 passos com sequenciador e teclado. Ajuste o som, toque ao vivo e instale no celular.
+    tag: Sintetizador PWA
+- url: /drum-machine/
+  icon: 🥁
+  featured: false
+  en:
+    title: Drum Machine
+    desc: A circular step sequencer inspired by the Dato Drum. Build beats with 4 voices, effects and BPM control.
+    tag: PWA
+  pt-BR:
+    title: Drum Machine
+    desc: Um sequenciador circular inspirado no Dato Drum. Crie batidas com 4 vozes, efeitos e controle de BPM.
+    tag: PWA
+- url: /f1-championship/
+  icon: 🏎️
+  featured: false
+  en:
+    title: F1 Championship
+    desc: Track your lap time championship across the full 2026 F1 season. Compete race by race, earn points, see who rules the standings.
+    tag: PWA
+  pt-BR:
+    title: F1 Championship
+    desc: Acompanhe seu campeonato de tempos de volta ao longo da temporada completa de F1 2026. Compita corrida a corrida, ganhe pontos e veja quem lidera a classificação.
+    tag: PWA
+- url: /worldcup-2026/
+  icon: ⚽
+  featured: false
+  en:
+    title: World Cup 2026
+    desc: Interactive scorecard for all 48 teams — group standings, knockout bracket with penalties, and live stats. All times in AEST.
+    tag: PWA
+  pt-BR:
+    title: World Cup 2026
+    desc: Placar interativo para as 48 seleções — classificação dos grupos, chave eliminatória com pênaltis e estatísticas ao vivo. Todos os horários em AEST.
+    tag: PWA
+- url: /tuner/
+  icon: 🎸
+  featured: false
+  en:
+    title: Tuner
+    desc: Tune your guitar or ukulele in real time. Autocorrelation pitch detection — accurate to within a cent. Works offline as a PWA.
+    tag: PWA
+  pt-BR:
+    title: Tuner
+    desc: Afine seu violão ou ukulele em tempo real. Detecção de tom por autocorrelação — preciso ao centésimo. Funciona offline como PWA.
+    tag: PWA
+- url: /elastomania/
+  icon: 🏍️
+  featured: false
+  en:
+    title: Elasto Mania
+    desc: A motorcycle physics game. Collect all apples, reach the flower — without falling off.
+    tag: Game
+  pt-BR:
+    title: Elasto Mania
+    desc: Um jogo de física de motocicleta. Colete todas as maçãs, alcance a flor — sem cair.
+    tag: Jogo
+- url: /squeak-the-geek/
+  icon: 🐸
+  featured: false
+  en:
+    title: Squeak the Geek
+    desc: A brick-maze puzzle inspired by Zeek the Geek. Collect the flowers, push crystal blocks, and dodge the frog.
+    tag: Game
+  pt-BR:
+    title: Squeak the Geek
+    desc: Um quebra-cabeça de labirinto de tijolos inspirado em Zeek the Geek. Colete as flores, empurre blocos de cristal e desvie do sapo.
+    tag: Jogo
+- url: /ding/
+  icon: 🛎️
+  featured: false
+  en:
+    title: Ding
+    desc: A tap bell for answering questions — ring once for yes, twice for no. Works offline.
+    tag: PWA
+  pt-BR:
+    title: Ding
+    desc: Um sino de mesa para responder perguntas — toque uma vez para sim, duas para não. Funciona offline.
+    tag: PWA
+- url: /winterfell/
+  icon: ⚔️
+  featured: false
+  en:
+    title: Battle of Winterfell
+    desc: A first-person 3D battle in three acts. Charge with the Dothraki on horseback into the dark, fall back and hold the line with the Unsullied, then retreat into the castle and hold the courtyard until dawn.
+    tag: Game
+  pt-BR:
+    title: Battle of Winterfell
+    desc: Uma batalha 3D em primeira pessoa, em três atos. Avance a cavalo com os Dothraki rumo à escuridão, recue e segure a linha com os Imaculados, depois refugie-se no castelo e defenda o pátio até o amanhecer (em inglês).
+    tag: Game

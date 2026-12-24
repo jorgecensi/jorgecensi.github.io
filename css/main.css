@@ -670,6 +670,133 @@ strong {
 }
 
 /* ========================
+   HOME SECTIONS (services, work, contact)
+   ======================== */
+
+.home-section {
+  padding-bottom: 3rem;
+  margin-bottom: 3rem;
+  border-bottom: 1px solid rgba(99, 102, 241, 0.2);
+  scroll-margin-top: 80px;
+}
+
+#about, #projects {
+  scroll-margin-top: 80px;
+}
+
+.section-intro {
+  color: var(--text-secondary);
+  max-width: 700px;
+}
+
+.service-card:hover {
+  transform: none;
+}
+
+.service-card p + p {
+  margin-top: 0.75rem;
+}
+
+.service-card strong {
+  color: var(--text-primary);
+}
+
+.case-studies {
+  display: grid;
+  gap: 1.5rem;
+  margin: 2rem 0 0;
+}
+
+.case-study {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2rem;
+}
+
+.case-study h3 {
+  color: var(--text-primary);
+  font-size: 1.3rem;
+  margin-bottom: 1rem;
+}
+
+.case-study dl {
+  margin: 0;
+}
+
+.case-study dt {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--primary-light);
+  margin-top: 1rem;
+}
+
+.case-study dt:first-child {
+  margin-top: 0;
+}
+
+.case-study dd {
+  color: var(--text-secondary);
+  margin: 0.25rem 0 0;
+}
+
+.see-all {
+  margin: 0;
+}
+
+.contact-section {
+  border-bottom: none;
+  text-align: center;
+}
+
+.contact-section .section-intro {
+  margin: 0 auto 2rem;
+}
+
+.contact-cta {
+  margin-bottom: 1rem;
+}
+
+.contact-email a {
+  color: var(--text-secondary);
+}
+
+.contact-social-label {
+  color: var(--text-muted);
+  margin: 2rem 0 0.5rem;
+}
+
+ul.contact-social {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  gap: 1.25rem;
+  justify-content: center;
+}
+
+.contact-social a {
+  color: var(--text-secondary);
+  font-size: 1.4rem;
+  transition: var(--transition);
+  text-decoration: none;
+}
+
+.contact-social a:hover {
+  color: var(--primary-light);
+}
+
+.todo-note {
+  display: inline-block;
+  color: var(--accent);
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 1rem;
+}
+
+/* ========================
    PORTFOLIO PAGE
    ======================== */
 
