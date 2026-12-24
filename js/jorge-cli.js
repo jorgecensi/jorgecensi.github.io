@@ -34,7 +34,7 @@
 
   <span class="cli-key">about</span>       Who is Jorge?
   <span class="cli-key">skills</span>      Tech stack & expertise
-  <span class="cli-key">projects</span>    Portfolio highlights
+  <span class="cli-key">projects</span>    Side project highlights
   <span class="cli-key">blog</span>        Latest posts
   <span class="cli-key">contact</span>     Get in touch
   <span class="cli-key">whoami</span>      You, dear visitor
@@ -49,13 +49,13 @@
   const ABOUT_TEXT = `
 <span class="cli-comment"># jorge censi</span>
 
-  Software engineer since 2010. Started on the Microsoft stack,
-  moved to the web, now deep into AI integration.
+  Tech lead of a product engineering team. Building software
+  since 2010: Microsoft stack, then the web, then AI.
 
-  I help businesses build intelligent workflows — LLM pipelines,
-  copilot assistants, automation that actually ships.
+  On the side, I help teams put AI to work: AI coding tools
+  for dev teams, custom agents and automations, LLM features.
 
-  Not buzzword-driven. Results-oriented.
+  No buzzwords. No hype.
 
   When not coding: movies, BBQ, craft beer, and arguing about
   whether a hot dog is a sandwich.
@@ -120,6 +120,8 @@
   <span class="cli-accent">GitHub</span>    <a href="https://github.com/jorgecensi" target="_blank" rel="noopener noreferrer" class="cli-link">github.com/jorgecensi</a>
   <span class="cli-accent">LinkedIn</span>  <a href="https://linkedin.com/in/jorgecensi" target="_blank" rel="noopener noreferrer" class="cli-link">linkedin.com/in/jorgecensi</a>
   <span class="cli-accent">X</span>         <a href="https://x.com/jorgecensi" target="_blank" rel="noopener noreferrer" class="cli-link">x.com/jorgecensi</a>
+
+  <a href="/#contact" class="cli-link">→ Or use the contact section</a>
 `;
 
   const COFFEE_TEXT = `
@@ -144,18 +146,20 @@
   ✓ Confirming AI expertise........... <span style="color:var(--green)">CONFIRMED</span>
   ✓ Calculating culture fit........... <span style="color:var(--green)">HIGH</span>
 
-  <span class="cli-accent">Result:</span> Great idea. Reach out on LinkedIn.
-  <a href="https://linkedin.com/in/jorgecensi" target="_blank" rel="noopener noreferrer" class="cli-link">→ linkedin.com/in/jorgecensi</a>
+  <span class="cli-accent">Result:</span> Great idea. Head to the contact section.
+  <a href="/#contact" class="cli-link">→ /#contact</a>
 `;
 
   const LS_TEXT = `
 <span class="cli-comment"># site map</span>
 
   drwxr  /            Home
-  drwxr  /about        About
-  drwxr  /portfolio    Portfolio
-  drwxr  /apps         Apps
+  drwxr  /#services    Services
+  drwxr  /#work        Work
+  drwxr  /#about       About
+  drwxr  /projects     Side projects
   drwxr  /blog         Blog
+  drwxr  /#contact     Contact
   drwxr  /binary       Binary Puzzle
   drwxr  /crossfit-timer  CrossFit Timer
   drwxr  /flappy       Flappy Bird

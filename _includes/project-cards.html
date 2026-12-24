@@ -1,0 +1,18 @@
+{% comment %}
+  Renders side-project cards from _data/projects.yml in the page's language.
+  include.featured_only: true shows only the projects marked featured.
+{% endcomment %}
+{% assign lang = page.lang | default: "en" %}
+<div class="apps-grid">
+    {% for p in site.data.projects %}
+    {% if include.featured_only and p.featured != true %}{% continue %}{% endif %}
+    {% assign txt = p[lang] %}
+    {% if lang == "pt-BR" and p.url_pt %}{% assign href = p.url_pt %}{% else %}{% assign href = p.url %}{% endif %}
+    <a class="app-card" href="{{ href }}">
+        <span class="app-icon">{{ p.icon }}</span>
+        <h3>{{ txt.title }}</h3>
+        <p>{{ txt.desc }}</p>
+        <span class="app-tag">{{ txt.tag }}</span>
+    </a>
+    {% endfor %}
+</div>

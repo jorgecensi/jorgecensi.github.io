@@ -1,0 +1,15 @@
+---
+layout: wrapper
+title: Side projects - Jorge Censi
+description: "Small apps and games Jorge Censi builds in his spare time: PWAs, games, music tools and a Strava-connected city game."
+lang: en
+locale: en_AU
+ref: projects
+---
+{% assign t = site.data.translations.en %}
+<section class="apps-section">
+    <h1>{{ t.projects_page.heading }}</h1>
+    <p>{{ t.projects_page.subtitle }}</p>
+    {% include project-cards.html %}
+    <p><a href="/" class="read-more">{{ t.projects_page.back_home }}</a></p>
+</section>

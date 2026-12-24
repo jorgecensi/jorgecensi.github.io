@@ -1,7 +1,14 @@
 name: Jorge Censi
-title: Jorge Censi - Software Engineer
-description: Software engineer building things that work. I write code, ship products, and use AI as one of many tools to get there faster and smarter.
+title: Jorge Censi - Tech lead helping teams put AI to work
+description: "I'm Jorge Censi, a working tech lead who helps teams adopt AI in practice: AI coding tools for dev teams, custom agents and automations, and LLM features inside existing products."
 url: "https://jorgecensi.com"
+locale: en_AU
+
+# Contact section on the home page. Fill in one or both; while both are empty
+# the section shows a TODO note instead of a button.
+# TODO(Jorge): add your contact email and/or booking link.
+contact_email:
+booking_url:
 markdown: kramdown
 permalink: /blog/:year/:month/:day/:title
 theme: jekyll-theme-architect
@@ -24,3 +31,10 @@ exclude:
   - README.md
   - tools
   - personal-trainer/push-worker
+
+# Default social sharing image (Open Graph / Twitter) for every page.
+defaults:
+  - scope:
+      path: ""
+    values:
+      image: /img/og-jorge-censi.jpg
